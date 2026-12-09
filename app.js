@@ -130,21 +130,18 @@ function renderHome() {
   $('#expTotal').textContent = fmt(E);
   $('#tripTotal').textContent = inc.reduce((t, e) => t + tripsOf(e), 0);
 
-  // per app (include removed apps that still have entries in this period)
-  const ids = [...new Set([...S.apps.map(a => a.id), ...list.map(e => e.app).filter(Boolean)])];
-  let html = ids.map(id => {
-    const ai = sum(inc.filter(e => e.app === id)), ae = sum(exp.filter(e => e.app === id));
+  // per app: income and trips only (expenses are not split by app)
+  const ids = [...new Set([...S.apps.map(a => a.id), ...inc.map(e => e.app).filter(Boolean)])];
+  const html = ids.map(id => {
+    const ai = sum(inc.filter(e => e.app === id));
     const trips = inc.filter(e => e.app === id).reduce((t, e) => t + tripsOf(e), 0);
     const color = appById(id)?.color || '#888';
     return `<div class="card appCard"><div class="head"><span><i class="dot" style="background:${color}"></i>${esc(appName(id))}</span>
-      <span class="${ai - ae < 0 ? 'neg' : ''}">${mvr(ai - ae)}</span></div>
-      <div class="nums"><div><div class="lbl">Income</div><span class="pos">${fmt(ai)}</span></div>
-      <div><div class="lbl">Expenses</div><span class="neg">${fmt(ae)}</span></div>
-      <div><div class="lbl">Trips</div>${trips}${trips && ai ? ` <span class="muted">· ${fmt(ai / trips)}/trip</span>` : ''}</div></div></div>`;
+      <span class="pos">${mvr(ai)}</span></div>
+      <div class="nums"><div><div class="lbl">Trips</div>${trips}</div>
+      <div><div class="lbl">Avg per trip</div>${trips ? fmt(ai / trips) : '–'}</div>
+      <div><div class="lbl">Share of income</div>${I ? Math.round(ai / I * 100) + '%' : '–'}</div></div></div>`;
   }).join('');
-  const shared = sum(exp.filter(e => !e.app));
-  if (shared) html += `<div class="card appCard"><div class="head"><span><i class="dot" style="background:#999"></i>Shared expenses</span><span class="neg">${mvr(-shared)}</span></div>
-    <div class="muted" style="margin-top:6px">Costs for both apps, like fuel. Included in the net profit above.</div></div>`;
   $('#perApp').innerHTML = html;
 
   // per route
@@ -168,7 +165,7 @@ function itemHtml(e) {
   const isInc = e.type === 'income';
   const title = isInc ? appName(e.app) : catName(e.cat);
   const sub = isInc ? [routeName(e.route) || 'Trip', e.trips > 1 ? `${e.trips} trips` : '', e.note].filter(Boolean).join(' · ')
-    : [appName(e.app), e.note].filter(Boolean).join(' · ');
+    : (e.note || 'Expense');
   const color = isInc ? (appById(e.app)?.color || '#888') : CAT_COLOR;
   return `<button class="item" data-id="${e.id}"><span class="ic" style="background:${color}">${esc(title.charAt(0).toUpperCase())}</span>
     <span class="mid"><b>${esc(title)}</b><small>${esc(sub)}</small></span>
@@ -228,7 +225,7 @@ $('#calPrev').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calM
 $('#calNext').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1); renderCalendar(); };
 
 // ---------- form ----------
-let fType = 'income', fApp = null, fCat = null, fExpApp = '', fRoute = null;
+let fType = 'income', fApp = null, fCat = null, fRoute = null;
 function chips(el, items, sel, onPick) {
   el.innerHTML = items.map(i => `<button type="button" data-id="${esc(i.id)}" class="${i.id === sel ? 'on' : ''}">${esc(i.name)}</button>`).join('');
   el.querySelectorAll('button').forEach(b => b.onclick = () => { onPick(b.dataset.id); el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
@@ -241,7 +238,6 @@ function drawForm() {
   chips($('#appChips'), S.apps, fApp, v => fApp = v);
   chips($('#routeChips'), S.routes, fRoute, v => fRoute = v);
   chips($('#catChips'), S.cats, fCat, v => fCat = v);
-  chips($('#expAppChips'), [{ id: '', name: 'Shared / both' }, ...S.apps], fExpApp, v => fExpApp = v);
 }
 $$('#typeSeg button').forEach(b => b.onclick = () => { fType = b.dataset.t; drawForm(); });
 
@@ -251,7 +247,7 @@ function resetForm() {
   fType = 'income';
   fApp = S.entries.filter(e => e.type === 'income').sort((a, b) => b.ts - a.ts)[0]?.app || S.apps[0]?.id || null;
   if (!appById(fApp)) fApp = S.apps[0]?.id || null;
-  fCat = S.cats[0]?.id || null; fExpApp = ''; fRoute = null;
+  fCat = S.cats[0]?.id || null; fRoute = null;
   $('#saveBtn').textContent = 'Save';
   $('#cancelEdit').hidden = $('#deleteBtn').hidden = true;
   drawForm();
@@ -261,7 +257,7 @@ function openEdit(id) {
   $('#editId').value = id; fType = e.type;
   $('#amount').value = e.amount; $('#date').value = e.date;
   $('#note').value = e.note || '';
-  if (e.type === 'income') { fApp = e.app; fRoute = e.route || null; } else { fCat = e.cat; fExpApp = e.app || ''; }
+  if (e.type === 'income') { fApp = e.app; fRoute = e.route || null; } else { fCat = e.cat; }
   $('#saveBtn').textContent = 'Save changes';
   $('#cancelEdit').hidden = $('#deleteBtn').hidden = false;
   drawForm(); show('add');
@@ -276,7 +272,7 @@ $('#entryForm').onsubmit = ev => {
   const prev = S.entries.find(x => x.id === id);
   const entry = {
     id: id || uid(), type: fType, amount: Math.round(amount * 100) / 100, date: $('#date').value || today(),
-    app: fType === 'income' ? fApp : fExpApp, ts: prev?.ts || Date.now(),
+    app: fType === 'income' ? fApp : (prev?.app || ''), ts: prev?.ts || Date.now(),
   };
   if (fType === 'income') {
     if (fRoute) entry.route = fRoute;
@@ -351,7 +347,7 @@ $('#exportCsv').onclick = () => {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['Date', 'Type', 'Ride app', 'Trip details', 'Expense type', 'Amount (MVR)', 'Trips', 'Note']];
   [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).forEach(e =>
-    rows.push([e.date, e.type, appName(e.app), routeName(e.route), e.type === 'expense' ? catName(e.cat) : '', e.amount.toFixed(2), tripsOf(e) || '', e.note]));
+    rows.push([e.date, e.type, e.type === 'income' ? appName(e.app) : '', routeName(e.route), e.type === 'expense' ? catName(e.cat) : '', e.amount.toFixed(2), tripsOf(e) || '', e.note]));
   download(`fareflow-${today()}.csv`, rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 };
 $('#importFile').onchange = ev => {
