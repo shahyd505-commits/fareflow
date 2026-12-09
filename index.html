@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f3d3e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FareFlow">
+<title>FareFlow</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>FareFlow</h1>
+  <span class="sub" id="topSub">Ride earnings</span>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section id="view-home" class="view active">
+    <div class="seg" id="periodSeg">
+      <button data-p="day" class="on">Day</button>
+      <button data-p="week">Week</button>
+      <button data-p="month">Month</button>
+    </div>
+    <div class="periodNav">
+      <button class="icon" id="prevP" aria-label="Previous">‹</button>
+      <span id="periodLabel"></span>
+      <button class="icon" id="nextP" aria-label="Next">›</button>
+    </div>
+
+    <div class="card hero">
+      <div class="lbl">Net profit</div>
+      <div class="big" id="netTotal">MVR 0.00</div>
+      <div class="row3">
+        <div><div class="lbl">Income</div><div class="pos" id="incTotal">0.00</div></div>
+        <div><div class="lbl">Expenses</div><div class="neg" id="expTotal">0.00</div></div>
+        <div><div class="lbl">Trips</div><div id="tripTotal">0</div></div>
+      </div>
+    </div>
+
+    <h2>By ride app</h2>
+    <div id="perApp"></div>
+
+    <h2>Expenses by type</h2>
+    <div class="card" id="perCat"></div>
+
+    <h2>Entries in this period</h2>
+    <div id="periodList" class="list"></div>
+  </section>
+
+  <!-- ADD -->
+  <section id="view-add" class="view">
+    <form id="entryForm" autocomplete="off">
+      <input type="hidden" id="editId">
+      <div class="seg big" id="typeSeg">
+        <button type="button" data-t="income" class="on inc">Income</button>
+        <button type="button" data-t="expense" class="exp">Expense</button>
+      </div>
+
+      <label>Amount (MVR)
+        <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" required>
+      </label>
+
+      <label>Date
+        <input id="date" type="date" required>
+      </label>
+
+      <div id="incomeFields">
+        <div class="lbl">Ride app</div>
+        <div class="chips" id="appChips"></div>
+        <label>Number of trips (optional)
+          <input id="trips" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 6">
+        </label>
+      </div>
+
+      <div id="expenseFields" hidden>
+        <div class="lbl">Expense type</div>
+        <div class="chips" id="catChips"></div>
+        <div class="lbl">For which app?</div>
+        <div class="chips" id="expAppChips"></div>
+      </div>
+
+      <label>Note (optional)
+        <input id="note" type="text" maxlength="120" placeholder="e.g. airport run, oil change">
+      </label>
+
+      <button class="primary" type="submit" id="saveBtn">Save</button>
+      <button class="ghost" type="button" id="cancelEdit" hidden>Cancel edit</button>
+      <button class="danger" type="button" id="deleteBtn" hidden>Delete entry</button>
+    </form>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="view-history" class="view">
+    <div class="seg" id="histFilter">
+      <button data-f="all" class="on">All</button>
+      <button data-f="income">Income</button>
+      <button data-f="expense">Expenses</button>
+    </div>
+    <div id="historyList" class="list"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view">
+    <h2>Ride apps</h2>
+    <div class="card">
+      <ul id="appsEdit" class="editList"></ul>
+      <form class="addRow" id="addAppForm"><input id="newApp" placeholder="Add a ride app" maxlength="30"><button>Add</button></form>
+    </div>
+
+    <h2>Expense types</h2>
+    <div class="card">
+      <ul id="catsEdit" class="editList"></ul>
+      <form class="addRow" id="addCatForm"><input id="newCat" placeholder="Add an expense type" maxlength="30"><button>Add</button></form>
+    </div>
+
+    <h2>Week starts on</h2>
+    <div class="seg" id="weekSeg">
+      <button data-w="0">Sunday</button>
+      <button data-w="6">Saturday</button>
+      <button data-w="1">Monday</button>
+    </div>
+
+    <h2>Backup</h2>
+    <div class="card stack">
+      <p class="muted">Your data is stored only on this phone. Save a backup now and then, so you don't lose it if you clear the browser or change phones.</p>
+      <button id="exportJson">Save backup file</button>
+      <button id="exportCsv">Export spreadsheet (CSV)</button>
+      <label class="fileBtn">Restore from backup file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+      <p class="muted" id="lastBackup"></p>
+    </div>
+    <p class="muted center">FareFlow v1.0 · works offline</p>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-v="home" class="on"><span><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M6 16v-5M11 16V6M16 16v-8M21 16v-3"/></svg></span>Summary</button>
+  <button data-v="add" class="add"><span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>Add</button>
+  <button data-v="history"><span><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>History</button>
+  <button data-v="settings"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>Settings</button>
+</nav>
+
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
