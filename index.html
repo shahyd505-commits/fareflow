@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.1.0">
+<link rel="stylesheet" href="style.css?v=3.2.0">
 </head>
 <body>
 <header class="top">
@@ -19,7 +19,7 @@
     <span class="sub" id="topSub">Ride earnings</span>
     <h1 id="topTitle">FareFlow</h1>
   </div>
-  <button class="shiftBtn" id="shiftBtn" type="button"><i></i><span>Go online</span></button>
+  <button class="shiftBtn off" id="shiftBtn" type="button" aria-label="Ride cycle status"><i></i><span>Offline</span></button>
 </header>
 
 <main>
@@ -198,7 +198,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.1.0 · works offline</p>
+    <p class="muted center">FareFlow v3.2.0 · works offline</p>
   </section>
 </main>
 
@@ -210,10 +210,20 @@
   <button data-v="settings"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>Settings</button>
 </nav>
 
+<div class="modal" id="remind" hidden>
+  <div class="bg"></div>
+  <div class="box" role="dialog" aria-labelledby="remindT">
+    <div class="big"><svg viewBox="0 0 24 24"><path d="M5 17h14M3 13l2-5.5A2 2 0 0 1 6.9 6h10.2a2 2 0 0 1 1.9 1.5L21 13v4a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-1h-11v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></div>
+    <h2 id="remindT">You are offline</h2>
+    <p>Turn on your ride cycle so every fare until you go offline counts toward this shift, even after midnight.</p>
+    <button class="primary" id="remindGo" type="button">Go online</button>
+    <button class="ghost" id="remindLater" type="button">Not now</button>
+  </div>
+</div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.1.0"></script>
-<script src="config.js?v=3.1.0"></script>
+<script src="app.js?v=3.2.0"></script>
+<script src="config.js?v=3.2.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.1.0"></script>
+<script src="cloud.js?v=3.2.0"></script>
 </body>
 </html>

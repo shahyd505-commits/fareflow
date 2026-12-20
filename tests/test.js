@@ -20,7 +20,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
 (async () => {
   const browser = await chromium.launch();
   const srv = makeServer();
-  async function device(configured = true, seed = null) {
+  async function device(configured = true, seed = null, autoDismiss = true) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     await ctx.exposeBinding('__db', (src, op, args) => srv.handle(op, args));
     if (!configured) await ctx.route('**/config.js*', r => r.fulfill({ contentType: 'text/javascript', body: "window.FAREFLOW_CONFIG={supabaseUrl:'',supabaseKey:''};" }));
@@ -31,7 +31,8 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     if (seed) await ctx.addInitScript(s => { if (!localStorage.getItem('fareflow.v1')) localStorage.setItem('fareflow.v1', s); }, JSON.stringify(seed));
     const page = await ctx.newPage();
     page.on('pageerror', e => { console.log('PAGEERROR', e.message); fails++; });
-    page.on('dialog', d => d.accept()); page.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text()); });
+    page.on('dialog', d => d.accept());
+    if (autoDismiss) await page.addLocatorHandler(page.locator('#remind .box'), () => page.click('#remindLater')); page.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text()); });
     await page.goto(URL_); await page.waitForTimeout(400);
     return { ctx, page };
   }
@@ -117,7 +118,9 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   ok(live(uA.id).length === 4, 'offline entry uploads when back online');
 
   // 5. shift (online/offline button) syncs
-  await p.click('#shiftBtn'); await p.waitForTimeout(1600);
+  // logging income earlier already started the cycle automatically
+  if (!(await p.evaluate(() => !!FF.S.online))) await p.click('#shiftBtn');
+  await p.waitForTimeout(1600);
   ok(srv.db.user_settings[0].data.online?.id, 'active shift syncs');
   await p.click('#shiftBtn'); await p.waitForTimeout(1600);
   ok(srv.db.records.some(r => r.kind === 'shift'), 'finished shift saved as a record');
@@ -195,6 +198,43 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     const bar = await page.$eval('.tabs', e => { const r = e.getBoundingClientRect(); return [r.bottom, innerHeight]; });
     ok(Math.abs(bar[0] - bar[1]) < 1, 'tab bar sits on the bottom edge');
     await ctx.close(); }
+
+
+  // 10. ride cycle: status button, reminder on open, auto-online on income, iPhone-safe layout
+  { const { ctx, page } = await device(false, null, false);
+    ok(await page.isVisible('#remind'), 'reminder pops up when the app opens offline');
+    ok((await page.textContent('#shiftBtn')).trim() === 'Offline', 'status button says Offline');
+    await page.waitForTimeout(400); await shot(page, 'remind');
+    await page.click('#remindGo'); await page.waitForTimeout(200);
+    ok(await page.isHidden('#remind') && await page.evaluate(() => !!FF.S.online), 'Go online on the reminder starts the cycle');
+    ok((await page.textContent('#shiftBtn')).trim().startsWith('Online'), 'status button says Online');
+    // end the shift, then log an expense (stays offline) and an income (goes online)
+    await page.click('#shiftBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(() => !FF.S.online), 'went offline');
+    await page.click('.tabs button[data-v=add]'); await page.click('#typeSeg [data-t=expense]'); await page.fill('#amount', '20'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(() => !FF.S.online), 'an expense does not start the cycle');
+    await page.click('.tabs button[data-v=add]'); await page.fill('#amount', '30'); await page.fill('#date', '2026-01-02'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(() => !FF.S.online), 'an income for a past day does not start the cycle');
+    await page.click('.tabs button[data-v=add]'); await page.fill('#amount', '45'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    const st = await page.evaluate(() => ({ on: FF.S.online, e: FF.S.entries.find(x => x.amount === 45) }));
+    ok(st.on && st.e.shift === st.on.id, 'saving an income starts the cycle and joins it');
+    ok((await page.textContent('#shiftBtn')).trim().startsWith('Online'), 'button flips to Online after the income');
+    await page.reload(); await page.waitForTimeout(700);
+    ok(await page.isHidden('#remind'), 'no reminder when already online');
+    // layout: page never scrolls, only the content does; tab bar does not move
+    await page.click('.tabs button[data-v=settings]'); await page.click('#fold-routes summary'); await page.waitForTimeout(300);
+    const before = await page.$eval('.tabs', e => e.getBoundingClientRect().bottom);
+    const m = await page.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = 99999; window.scrollTo(0, 99999);
+      return { doc: document.scrollingElement.scrollTop, main: m.scrollTop, mainScrollable: m.scrollHeight > m.clientHeight }; });
+    const after = await page.$eval('.tabs', e => e.getBoundingClientRect().bottom);
+    ok(m.doc === 0 && m.main > 0 && m.mainScrollable, 'only the content area scrolls, not the page');
+    ok(before === after, 'tab bar stays put while scrolling');
+    await ctx.close(); }
+  // signed-in phone: reminder after sign-in
+  { const E = await device(true, null, false); const pg = E.page;
+    await pg.fill('#loginForm [name=mobile]', '9876543'); await pg.fill('#loginForm [name=password]', 'reset99'); await pg.click('#loginForm button[type=submit]'); await pg.waitForTimeout(800);
+    ok(await pg.isVisible('#remind'), 'reminder shows after signing in');
+    await E.ctx.close(); }
 
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
