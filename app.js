@@ -396,13 +396,25 @@ function chips(el, items, sel, onPick) {
   el.innerHTML = items.map(i => `<button type="button" data-id="${esc(i.id)}" class="${i.id === sel ? 'on' : ''}">${esc(i.name)}</button>`).join('');
   el.querySelectorAll('button').forEach(b => b.onclick = () => { onPick(b.dataset.id); el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
 }
+// Trip details on the fare form, grouped by where the trip starts (same as Settings).
+function drawRouteChips() {
+  const el = $('#routeChips'), groups = new Map(), other = [];
+  S.routes.forEach(r => { const p = splitRoute(r.name); if (p) { if (!groups.has(p[0])) groups.set(p[0], []); groups.get(p[0]).push([r, p[1]]); } else other.push([r, r.name]); });
+  const btn = ([r, label]) => `<button type="button" data-id="${esc(r.id)}" class="${r.id === fRoute ? 'on' : ''} ${TERMINALS[label] ? 'term' : ''}" aria-label="${esc(r.name)}">${placeHtml(label)}</button>`;
+  const row = (from, items) => `<div class="rrow"><span class="rlab">${from}</span><div class="chips">${items.map(btn).join('')}</div></div>`;
+  el.innerHTML = [...groups].map(([from, items]) => row(`${placeHtml(from)} <i>↔</i>`, items)).join('') + (other.length ? row('Other', other) : '');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => {
+    fRoute = fRoute === b.dataset.id ? null : b.dataset.id; // tap again to clear
+    el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.id === fRoute));
+  });
+}
 function drawForm() {
   $$('#typeSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === fType));
   $('#incomeFields').hidden = fType !== 'income';
   $('#expenseFields').hidden = fType !== 'expense';
   $('#noteWrap').hidden = fType !== 'expense';
   chips($('#appChips'), S.apps, fApp, v => fApp = v);
-  chips($('#routeChips'), S.routes, fRoute, v => fRoute = v);
+  drawRouteChips();
   chips($('#catChips'), S.cats, fCat, v => fCat = v);
 }
 $$('#typeSeg button').forEach(b => b.onclick = () => { fType = b.dataset.t; drawForm(); });
@@ -482,11 +494,7 @@ function renderSettings() {
     if (used('cat', b.dataset.cat) && !confirm('This type has entries. Remove it anyway? Old entries will show as "Other".')) return;
     S.cats = S.cats.filter(c => c.id !== b.dataset.cat); save(); renderSettings();
   });
-  $('#routesEdit').innerHTML = S.routes.map(r => `<li><span>${esc(r.name)}</span><button data-route="${r.id}">Remove</button></li>`).join('');
-  $$('#routesEdit button').forEach(b => b.onclick = () => {
-    if (used('route', b.dataset.route) && !confirm('Some trips use this route. Remove it anyway? Those trips will show without a route.')) return;
-    S.routes = S.routes.filter(r => r.id !== b.dataset.route); save(); renderSettings();
-  });
+  renderRoutes();
   $('#themePick').innerHTML = THEMES.map(t => `<button data-theme-id="${t.id}" class="${t.id === (S.theme || 'lagoon') ? 'on' : ''}"><div class="sw" style="background:linear-gradient(135deg,${t.c[0]} 0 55%,${t.c[1]} 55% 75%,${t.c[2]} 75%)"></div>${t.name}</button>`).join('');
   $$('.goals input').forEach(i => i.value = S.goals?.[i.dataset.goal] || '');
   $$('#themePick button').forEach(b => b.onclick = () => { S.theme = b.dataset.themeId; save(); applyTheme(); renderSettings(); });
@@ -502,9 +510,48 @@ function renderSettings() {
   sv('backup', S.lastBackup ? 'Saved ' + new Date(S.lastBackup).toLocaleDateString() : '');
   $('#lastBackup').textContent = S.lastBackup ? `Last backup: ${new Date(S.lastBackup).toLocaleString()}` : 'No backup saved yet.';
 }
-$('#addRouteForm').onsubmit = ev => {
-  ev.preventDefault(); const n = $('#newRoute').value.trim(); if (!n) return;
-  S.routes.push({ id: uid(), name: n }); $('#newRoute').value = ''; save(); renderSettings(); toast('Route added');
+// ---------- routes: grouped by starting point, edit mode to remove, From × To picker to add ----------
+const PLACES = ['Malé', 'PH 1', 'PH 2', 'T 1', 'T 2', 'T 3'];
+// Airport terminals (Shahyd): T 1 International, T 2 Domestic, T 3 Seaplane. Every route works both ways.
+const TERMINALS = { 'T 1': 'International', 'T 2': 'Domestic', 'T 3': 'Seaplane' };
+const placeHtml = p => TERMINALS[p] ? `<span class="pl">${esc(p)}<small>${TERMINALS[p]}</small></span>` : esc(p);
+const splitRoute = n => { const p = String(n).split(/\s*×\s*/); return p.length === 2 && p[0] && p[1] ? p : null; };
+let routeEditing = false;
+function renderRoutes() {
+  const groups = new Map(), other = [];
+  S.routes.forEach(r => { const p = splitRoute(r.name); if (p) { if (!groups.has(p[0])) groups.set(p[0], []); groups.get(p[0]).push([r, p[1]]); } else other.push([r, r.name]); });
+  const chip = ([r, label]) => `<button type="button" class="rchip" data-route="${esc(r.id)}" ${routeEditing ? '' : 'tabindex="-1"'}>${placeHtml(label)}${routeEditing ? '<i aria-hidden="true">×</i>' : ''}</button>`;
+  const block = (title, items) => `<div class="rgroup"><div class="rfrom">${title}</div><div class="rchips">${items.map(chip).join('')}</div></div>`;
+  $('#routesEdit').className = routeEditing ? 'editing' : '';
+  $('#routesEdit').innerHTML = [...groups].map(([from, items]) => block(`<b>${esc(from)}</b>${TERMINALS[from] ? ' (' + TERMINALS[from] + ')' : ''} ↔`, items)).join('')
+    + (other.length ? block('Other', other) : '') || '<div class="emptyMini">No routes yet. Add one below.</div>';
+  $('#routeEditBtn').textContent = routeEditing ? 'Done' : 'Edit';
+  $('#addRouteForm').hidden = routeEditing;
+  $$('#routesEdit .rchip').forEach(b => b.onclick = () => {
+    if (!routeEditing) return;
+    const r = S.routes.find(x => x.id === b.dataset.route);
+    if (S.entries.some(e => e.route === r.id) && !confirm(`Some trips use ${r.name}. Remove it anyway? Those trips will show without a route.`)) return;
+    S.routes = S.routes.filter(x => x.id !== r.id); save(); renderSettings(); toast(r.name + ' removed');
+  });
+  const places = [...new Set([...PLACES, ...S.routes.flatMap(r => splitRoute(r.name) || [])])];
+  const opts = places.map(p => `<option value="${esc(p)}">${esc(p)}${TERMINALS[p] ? ' · ' + TERMINALS[p] : ''}</option>`).join('');
+  const f = $('#routeFrom'), t = $('#routeTo'), fv = f.value, tv = t.value;
+  f.innerHTML = opts; t.innerHTML = opts;
+  f.value = fv || 'Malé'; t.value = tv || 'PH 1';
+}
+$('#routeEditBtn').onclick = () => { routeEditing = !routeEditing; renderRoutes(); };
+function addRoute(n) {
+  n = n.trim(); if (!n) return;
+  if (S.routes.some(r => r.name.toLowerCase() === n.toLowerCase())) return toast(n + ' is already in the list');
+  S.routes.push({ id: uid(), name: n }); save(); renderSettings(); toast(n + ' added');
+}
+$('#addRouteForm').onsubmit = ev => { ev.preventDefault(); addRoute($('#newRoute').value); $('#newRoute').value = ''; };
+$('#addRouteForm .routePick button').onclick = ev => {
+  ev.preventDefault();
+  const a = $('#routeFrom').value, b = $('#routeTo').value;
+  // Malé × PH 1 and PH 1 × Malé are the same trip
+  if (a !== b && S.routes.some(r => { const p = splitRoute(r.name); return p && p[0] === b && p[1] === a; })) return toast(`${b} × ${a} is already in the list (routes go both ways)`);
+  addRoute(`${a} × ${b}`);
 };
 $('#addCatForm').onsubmit = ev => {
   ev.preventDefault(); const n = $('#newCat').value.trim(); if (!n) return;
