@@ -342,3 +342,13 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 .routePick select{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:16px;min-height:40px;color:var(--ink)}
 .routePick span{color:var(--muted);font-weight:700}
 .routePick button{border:0;background:var(--brand);color:#fff;border-radius:12px;padding:0 14px;font-weight:700;font-size:13px;min-height:40px}
+
+/* trip details on the fare form, grouped */
+.chips.routes{display:block}
+.rrow{display:flex;align-items:flex-start;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line)}
+.rrow:last-child{border-bottom:0}
+.rlab{flex:none;width:46px;padding-top:7px;font-size:12px;font-weight:700;color:var(--ink)}
+.rlab i{font-style:normal;color:var(--muted);font-weight:600}
+.rrow .chips{flex:1;margin:0}
+.rrow .chips{gap:5px}
+.rrow .chips button{padding:6px 10px}

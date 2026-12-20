@@ -396,13 +396,25 @@ function chips(el, items, sel, onPick) {
   el.innerHTML = items.map(i => `<button type="button" data-id="${esc(i.id)}" class="${i.id === sel ? 'on' : ''}">${esc(i.name)}</button>`).join('');
   el.querySelectorAll('button').forEach(b => b.onclick = () => { onPick(b.dataset.id); el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
 }
+// Trip details on the fare form, grouped by where the trip starts (same as Settings).
+function drawRouteChips() {
+  const el = $('#routeChips'), groups = new Map(), other = [];
+  S.routes.forEach(r => { const p = splitRoute(r.name); if (p) { if (!groups.has(p[0])) groups.set(p[0], []); groups.get(p[0]).push([r, p[1]]); } else other.push([r, r.name]); });
+  const btn = ([r, label]) => `<button type="button" data-id="${esc(r.id)}" class="${r.id === fRoute ? 'on' : ''}" aria-label="${esc(r.name)}">${esc(label)}</button>`;
+  const row = (from, items) => `<div class="rrow"><span class="rlab">${from}</span><div class="chips">${items.map(btn).join('')}</div></div>`;
+  el.innerHTML = [...groups].map(([from, items]) => row(`${esc(from)} <i>→</i>`, items)).join('') + (other.length ? row('Other', other) : '');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => {
+    fRoute = fRoute === b.dataset.id ? null : b.dataset.id; // tap again to clear
+    el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.id === fRoute));
+  });
+}
 function drawForm() {
   $$('#typeSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === fType));
   $('#incomeFields').hidden = fType !== 'income';
   $('#expenseFields').hidden = fType !== 'expense';
   $('#noteWrap').hidden = fType !== 'expense';
   chips($('#appChips'), S.apps, fApp, v => fApp = v);
-  chips($('#routeChips'), S.routes, fRoute, v => fRoute = v);
+  drawRouteChips();
   chips($('#catChips'), S.cats, fCat, v => fCat = v);
 }
 $$('#typeSeg button').forEach(b => b.onclick = () => { fType = b.dataset.t; drawForm(); });
