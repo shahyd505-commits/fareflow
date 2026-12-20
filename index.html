@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0f3d3e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.0.1">
+<link rel="stylesheet" href="style.css?v=3.1.0">
 </head>
 <body>
 <header class="top">
@@ -137,60 +137,68 @@
 
   <!-- SETTINGS -->
   <section id="view-settings" class="view">
-    <div id="accountSect" hidden>
-      <h2>My account</h2>
+    <details class="fold" id="accountSect" open hidden>
+      <summary><span>My account</span></summary>
       <div class="card" id="accountCard"></div>
-    </div>
-    <div id="adminSect" hidden>
-      <h2>Drivers (admin)</h2>
+    </details>
+    <details class="fold" id="adminSect" hidden>
+      <summary><span>Drivers (admin)</span><span class="sv" id="sv-drivers"></span></summary>
       <div class="card" id="drivers"></div>
-    </div>
+    </details>
 
-    <h2>Color theme</h2>
-    <div class="themes" id="themePick"></div>
-
-    <h2>Income goals</h2>
-    <div class="card goals">
-      <p class="muted">Set targets to fill the ring on your dashboard. Leave blank to hide it.</p>
-      <label>Daily<input type="number" inputmode="decimal" min="0" step="1" data-goal="day" placeholder="e.g. 500"></label>
-      <label>Weekly<input type="number" inputmode="decimal" min="0" step="1" data-goal="week" placeholder="e.g. 3000"></label>
-      <label>Monthly<input type="number" inputmode="decimal" min="0" step="1" data-goal="month" placeholder="e.g. 12000"></label>
-    </div>
-
-    <h2>Ride apps</h2>
-    <div class="card">
-      <ul id="appsEdit" class="editList"></ul>
-      <form class="addRow" id="addAppForm"><input id="newApp" placeholder="Add a ride app" maxlength="30"><button>Add</button></form>
-    </div>
-
-    <h2>Trip details (routes)</h2>
-    <div class="card">
-      <ul id="routesEdit" class="editList"></ul>
-      <form class="addRow" id="addRouteForm"><input id="newRoute" placeholder="Add a route, e.g. Malé × Hulhumalé" maxlength="40"><button>Add</button></form>
-    </div>
-
-    <h2>Expense types</h2>
-    <div class="card">
-      <ul id="catsEdit" class="editList"></ul>
-      <form class="addRow" id="addCatForm"><input id="newCat" placeholder="Add an expense type" maxlength="30"><button>Add</button></form>
-    </div>
-
-    <h2>Week starts on</h2>
-    <div class="seg" id="weekSeg">
-      <button data-w="0">Sunday</button>
-      <button data-w="6">Saturday</button>
-      <button data-w="1">Monday</button>
-    </div>
-
-    <h2>Backup</h2>
-    <div class="card stack">
-      <p class="muted" id="backupNote">Your data is stored only on this phone. Save a backup now and then, so you don't lose it if you clear the browser or change phones.</p>
-      <button id="exportJson">Save backup file</button>
-      <button id="exportCsv">Export spreadsheet (CSV)</button>
-      <label class="fileBtn">Restore from backup file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
-      <p class="muted" id="lastBackup"></p>
-    </div>
-    <p class="muted center">FareFlow v3.0.1 · works offline</p>
+    <details class="fold" id="fold-theme">
+      <summary><span>Color theme</span><span class="sv" id="sv-theme"></span></summary>
+      <div class="themes" id="themePick"></div>
+    </details>
+    <details class="fold" id="fold-goals">
+      <summary><span>Income goals</span><span class="sv" id="sv-goals"></span></summary>
+      <div class="card goals">
+        <p class="muted">Set targets to fill the ring on your dashboard. Leave blank to hide it.</p>
+        <label>Daily<input type="number" inputmode="decimal" min="0" step="1" data-goal="day" placeholder="e.g. 500"></label>
+        <label>Weekly<input type="number" inputmode="decimal" min="0" step="1" data-goal="week" placeholder="e.g. 3000"></label>
+        <label>Monthly<input type="number" inputmode="decimal" min="0" step="1" data-goal="month" placeholder="e.g. 12000"></label>
+      </div>
+    </details>
+    <details class="fold" id="fold-apps">
+      <summary><span>Ride apps</span><span class="sv" id="sv-apps"></span></summary>
+      <div class="card">
+        <p class="muted">Turn on the apps you drive for. Only these show when you log a fare.</p>
+        <ul id="appsEdit" class="toggleList"></ul>
+      </div>
+    </details>
+    <details class="fold" id="fold-routes">
+      <summary><span>Trip details (routes)</span><span class="sv" id="sv-routes"></span></summary>
+      <div class="card">
+        <ul id="routesEdit" class="editList"></ul>
+        <form class="addRow" id="addRouteForm"><input id="newRoute" placeholder="Add a route, e.g. Malé × Hulhumalé" maxlength="40"><button>Add</button></form>
+      </div>
+    </details>
+    <details class="fold" id="fold-cats">
+      <summary><span>Expense types</span><span class="sv" id="sv-cats"></span></summary>
+      <div class="card">
+        <ul id="catsEdit" class="editList"></ul>
+        <form class="addRow" id="addCatForm"><input id="newCat" placeholder="Add an expense type" maxlength="30"><button>Add</button></form>
+      </div>
+    </details>
+    <details class="fold" id="fold-week">
+      <summary><span>Week starts on</span><span class="sv" id="sv-week"></span></summary>
+      <div class="seg" id="weekSeg">
+        <button data-w="0">Sunday</button>
+        <button data-w="6">Saturday</button>
+        <button data-w="1">Monday</button>
+      </div>
+    </details>
+    <details class="fold" id="fold-backup">
+      <summary><span>Backup and export</span><span class="sv" id="sv-backup"></span></summary>
+      <div class="card stack">
+        <p class="muted" id="backupNote">Your data is stored only on this phone. Save a backup now and then, so you don't lose it if you clear the browser or change phones.</p>
+        <button id="exportJson">Save backup file</button>
+        <button id="exportCsv">Export spreadsheet (CSV)</button>
+        <label class="fileBtn">Restore from backup file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+        <p class="muted" id="lastBackup"></p>
+      </div>
+    </details>
+    <p class="muted center">FareFlow v3.1.0 · works offline</p>
   </section>
 </main>
 
@@ -203,9 +211,9 @@
 </nav>
 
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.0.1"></script>
-<script src="config.js?v=3.0.1"></script>
+<script src="app.js?v=3.1.0"></script>
+<script src="config.js?v=3.1.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.0.1"></script>
+<script src="cloud.js?v=3.1.0"></script>
 </body>
 </html>

@@ -4,6 +4,17 @@
 
 const KEY = 'fareflow.v1';
 const COLORS = ['#1f7a4d', '#2b5fa8', '#8a4fb3', '#c07a12', '#2a8c8c', '#a83a5a'];
+// The ride apps drivers can choose from. Drivers switch them on or off; they cannot add new ones.
+const RIDE_APPS = [
+  { id: 'avas', name: 'Avas Ride', color: '#1f7a4d' },
+  { id: 'nala', name: 'Nala Taxi', color: '#2b5fa8' },
+  { id: 'salhi', name: 'Salhi Ride', color: '#c07a12' },
+  { id: 'quick', name: 'Quick MV', color: '#8a4fb3' },
+  { id: 'eeezap', name: 'Eeezap', color: '#2a8c8c' },
+  { id: 'gaadiya', name: 'Gaadiya App', color: '#a83a5a' },
+  { id: 'goride', name: 'GoRide', color: '#d0533b' },
+];
+const norm = n => String(n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const CAT_COLOR = '#b3412e';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -19,10 +30,8 @@ const THEMES = [
 ];
 const defaults = () => ({
   entries: [],
-  apps: [
-    { id: 'avas', name: 'Avas ride', color: COLORS[0] },
-    { id: 'nala', name: 'Nala Taxi', color: COLORS[1] },
-  ],
+  apps: RIDE_APPS.slice(0, 2).map(a => ({ ...a })),
+  oldApps: [],     // apps from before the fixed list, kept only to name old entries
   cats: [
     { id: 'fuel', name: 'Fuel' },
     { id: 'maint', name: 'Maintenance' },
@@ -41,6 +50,18 @@ const defaults = () => ({
 let S;
 try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); }
 catch { S = defaults(); }
+// Keep S.apps to the fixed list (in its order), mapping any older custom names onto it.
+function normalizeApps() {
+  const on = new Set(), old = [...(S.oldApps || [])];
+  (Array.isArray(S.apps) ? S.apps : []).forEach(a => {
+    const hit = RIDE_APPS.find(r => r.id === a.id || norm(r.name) === norm(a.name));
+    if (hit) on.add(hit.id); else if (a && a.id && !old.some(o => o.id === a.id)) old.push({ id: a.id, name: a.name, color: a.color });
+  });
+  if (!on.size) { on.add('avas'); on.add('nala'); }
+  S.apps = RIDE_APPS.filter(r => on.has(r.id)).map(r => ({ ...r }));
+  S.oldApps = old;
+}
+normalizeApps();
 const persist = () => localStorage.setItem(KEY, JSON.stringify(S));
 const save = () => { persist(); window.FFCloud?.changed(); };
 
@@ -55,7 +76,7 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const today = () => iso(new Date());
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const appById = id => S.apps.find(a => a.id === id);
+const appById = id => S.apps.find(a => a.id === id) || RIDE_APPS.find(a => a.id === id) || S.oldApps?.find(a => a.id === id);
 const catById = id => S.cats.find(c => c.id === id);
 const appName = id => appById(id)?.name || (id ? 'Removed app' : 'Shared');
 const catName = id => catById(id)?.name || 'Other';
@@ -439,12 +460,15 @@ $('#deleteBtn').onclick = () => {
 // ---------- settings ----------
 function renderSettings() {
   const used = (field, id) => S.entries.some(e => e[field] === id);
-  $('#appsEdit').innerHTML = S.apps.map(a => `<li><span><i class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:${a.color}"></i>${esc(a.name)}</span><button data-app="${a.id}">Remove</button></li>`).join('');
+  $('#appsEdit').innerHTML = RIDE_APPS.map(a => { const on = S.apps.some(x => x.id === a.id); return `<li><span><i class="dot" style="background:${a.color}"></i>${esc(a.name)}</span>
+    <button class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(a.name)}" data-app="${a.id}"><i></i></button></li>`; }).join('');
   $('#catsEdit').innerHTML = S.cats.map(c => `<li><span>${esc(c.name)}</span><button data-cat="${c.id}">Remove</button></li>`).join('');
   $$('#appsEdit button').forEach(b => b.onclick = () => {
-    if (S.apps.length <= 1) return toast('Keep at least one app');
-    if (used('app', b.dataset.app) && !confirm('This app has entries. Remove it from the list anyway? Old entries are kept.')) return;
-    S.apps = S.apps.filter(a => a.id !== b.dataset.app); save(); renderSettings();
+    const id = b.dataset.app, on = S.apps.some(x => x.id === id);
+    if (on && S.apps.length <= 1) return toast('Keep at least one app on');
+    const ids = new Set(S.apps.map(x => x.id)); on ? ids.delete(id) : ids.add(id);
+    S.apps = RIDE_APPS.filter(r => ids.has(r.id)).map(r => ({ ...r })); save(); renderSettings();
+    toast(`${appName(id)} ${on ? 'off' : 'on'}`);
   });
   $$('#catsEdit button').forEach(b => b.onclick = () => {
     if (S.cats.length <= 1) return toast('Keep at least one type');
@@ -460,12 +484,17 @@ function renderSettings() {
   $$('.goals input').forEach(i => i.value = S.goals?.[i.dataset.goal] || '');
   $$('#themePick button').forEach(b => b.onclick = () => { S.theme = b.dataset.themeId; save(); applyTheme(); renderSettings(); });
   $$('#weekSeg button').forEach(b => b.classList.toggle('on', +b.dataset.w === S.weekStart));
+  const sv = (k, t) => { const el = $('#sv-' + k); if (el) el.textContent = t; };
+  sv('theme', (THEMES.find(t => t.id === S.theme) || THEMES[0]).name);
+  const g = S.goals || {};
+  sv('goals', g.day || g.week || g.month ? [g.day && `${g.day}/day`, g.week && `${g.week}/wk`, g.month && `${g.month}/mo`].filter(Boolean).join(' · ') : 'Not set');
+  sv('apps', `${S.apps.length} on`);
+  sv('routes', `${S.routes.length}`);
+  sv('cats', `${S.cats.length}`);
+  sv('week', { 0: 'Sunday', 6: 'Saturday', 1: 'Monday' }[S.weekStart] || '');
+  sv('backup', S.lastBackup ? 'Saved ' + new Date(S.lastBackup).toLocaleDateString() : '');
   $('#lastBackup').textContent = S.lastBackup ? `Last backup: ${new Date(S.lastBackup).toLocaleString()}` : 'No backup saved yet.';
 }
-$('#addAppForm').onsubmit = ev => {
-  ev.preventDefault(); const n = $('#newApp').value.trim(); if (!n) return;
-  S.apps.push({ id: uid(), name: n, color: COLORS[S.apps.length % COLORS.length] }); $('#newApp').value = ''; save(); renderSettings(); toast('App added');
-};
 $('#addRouteForm').onsubmit = ev => {
   ev.preventDefault(); const n = $('#newRoute').value.trim(); if (!n) return;
   S.routes.push({ id: uid(), name: n }); $('#newRoute').value = ''; save(); renderSettings(); toast('Route added');
@@ -476,7 +505,7 @@ $('#addCatForm').onsubmit = ev => {
 };
 $$('.goals input').forEach(i => i.onchange = () => {
   S.goals = Object.assign({ day: 0, week: 0, month: 0 }, S.goals);
-  S.goals[i.dataset.goal] = Math.max(0, Math.round(parseFloat(i.value) || 0)); save(); toast('Goal saved');
+  S.goals[i.dataset.goal] = Math.max(0, Math.round(parseFloat(i.value) || 0)); save(); renderSettings(); toast('Goal saved');
 });
 $$('#weekSeg button').forEach(b => b.onclick = () => { S.weekStart = +b.dataset.w; save(); renderSettings(); });
 
@@ -506,12 +535,13 @@ $('#importFile').onchange = ev => {
     if (!Array.isArray(d.entries) || !Array.isArray(d.apps) || !Array.isArray(d.cats)) throw new Error('bad');
     if (!confirm(`Restore ${d.entries.length} entries from this backup? This replaces what is on this phone now.`)) return;
     S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, shifts: Array.isArray(d.shifts) ? d.shifts : [], online: d.online || null, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
-    save(); applyTheme(); renderSettings(); toast('Backup restored');
+    normalizeApps(); save(); applyTheme(); renderSettings(); toast('Backup restored');
   }).catch(() => toast('That file is not a FareFlow backup')).finally(() => ev.target.value = '');
 };
 
 // ---------- hooks for cloud.js (accounts + sync) ----------
 function refresh() {
+  normalizeApps();
   drawShiftBtn();
   const v = $('.view.active')?.id.replace('view-', '');
   if (v === 'home') renderHome();
@@ -523,11 +553,14 @@ function refresh() {
 window.FF = {
   get S() { return S; },
   // Replace all data (after sign-in or sign-out). Does not trigger a sync.
-  setState(next) { S = Object.assign(defaults(), next); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
+  setState(next) { S = Object.assign(defaults(), next); normalizeApps(); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
   persist, refresh, defaults, toast, esc, show, applyTheme,
 };
 
 // ---------- start ----------
+// No zooming: iOS ignores user-scalable=no, so block pinch gestures there too.
+['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 drawShiftBtn();
 resetForm();
 anchor = parse(workDay());

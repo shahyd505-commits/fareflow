@@ -23,6 +23,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   async function device(configured = true, seed = null) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     await ctx.exposeBinding('__db', (src, op, args) => srv.handle(op, args));
+    if (!configured) await ctx.route('**/config.js*', r => r.fulfill({ contentType: 'text/javascript', body: "window.FAREFLOW_CONFIG={supabaseUrl:'',supabaseKey:''};" }));
     if (configured) {
       await ctx.route('**/config.js*', r => r.fulfill({ contentType: 'text/javascript', body: "window.FAREFLOW_CONFIG={supabaseUrl:'https://fake.supabase.co',supabaseKey:'k'};" }));
       await ctx.route('**/vendor/supabase-*.js', r => r.fulfill({ contentType: 'text/javascript', body: FAKE }));
@@ -78,7 +79,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   ok(srv.db.user_settings.length === 1, 'settings uploaded');
   await addIncome(p, 55); await p.waitForTimeout(1800);
   ok(live(uA.id).length === 3, 'new entry syncs automatically');
-  await p.click('.tabs button[data-v=settings]'); await p.click('#themePick button[data-theme-id=ocean]'); await p.waitForTimeout(1800);
+  await p.click('.tabs button[data-v=settings]'); await p.click('#fold-theme summary'); await p.click('#themePick button[data-theme-id=ocean]'); await p.waitForTimeout(1800);
   ok(srv.db.user_settings[0].data.theme === 'ocean', 'theme change syncs');
   await p.waitForTimeout(300);
   ok((await p.textContent('#syncLine')).includes('All changes saved'), 'sync status says saved');
@@ -139,7 +140,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   await p.click('.tabs button[data-v=settings]'); await p.waitForTimeout(400);
   ok(await p.isVisible('#adminSect'), 'admin sees the drivers list');
   ok((await p.textContent('#driverCount')).startsWith('2 registered'), 'drivers list shows both drivers');
-  await p.fill('#driverSearch', 'c 99'); await p.waitForTimeout(200);
+  await p.click('#adminSect summary'); await p.fill('#driverSearch', 'c 99'); await p.waitForTimeout(200);
   ok((await p.$$('.driver')).length === 1, 'search by vehicle number works');
   await p.fill('#driverSearch', ''); await p.waitForTimeout(300);
   await p.locator('#adminSect').scrollIntoViewIfNeeded(); await shot(p, 'admin-drivers');
@@ -161,6 +162,39 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   await p.reload().catch(() => {}); await p.waitForTimeout(600);
   ok(await p.isHidden('#gate').catch(() => false) && await entries(p) === 4, 'signed-in phone opens with its data when the server is unreachable');
   srv.db.online = true;
+
+
+  // 9. settings tidy-up: folds, fixed ride apps with toggles, no zoom, docked tab bar
+  { const old = { apps: [{ id: 'avas', name: 'Avas ride', color: '#111' }, { id: 'x1', name: 'Nala taxi', color: '#222' }, { id: 'zz', name: 'My Own App', color: '#333' }],
+      entries: [{ id: 'z1', type: 'income', amount: 10, date: '2026-12-19', app: 'zz', ts: 1 }] };
+    const { ctx, page } = await device(false, old);
+    ok(await page.evaluate(() => FF.S.apps.map(a => a.id).join()) === 'avas,nala', 'old app list maps to the fixed list (Avas Ride, Nala Taxi)');
+    ok(await page.evaluate(() => FF.S.apps[0].name) === 'Avas Ride', 'app names come from the fixed list');
+    await page.click('.tabs button[data-v=history]');
+    ok((await page.textContent('#historyList')).includes('My Own App'), 'entries for a removed custom app keep their name');
+    await page.click('.tabs button[data-v=settings]');
+    ok(!(await page.$('#newApp')), 'no way to add a new ride app');
+    ok(await page.isHidden('#appsEdit'), 'settings sections start collapsed');
+    ok((await page.textContent('#sv-apps')) === '2 on', 'collapsed section shows a summary');
+    await page.waitForTimeout(400); await shot(page, 'settings-collapsed');
+    await page.click('#fold-apps summary');
+    ok((await page.$$('#appsEdit .switch')).length === 7, 'all 7 ride apps listed with switches');
+    const names = await page.$$eval('#appsEdit li span', els => els.map(e => e.textContent.trim()).join('|'));
+    ok(names === 'Avas Ride|Nala Taxi|Salhi Ride|Quick MV|Eeezap|Gaadiya App|GoRide', 'ride apps in the requested order: ' + names);
+    await page.click('#appsEdit [data-app=goride]'); await page.click('#appsEdit [data-app=nala]');
+    ok(await page.evaluate(() => FF.S.apps.map(a => a.id).join()) === 'avas,goride', 'switches turn apps on and off');
+    await page.click('#appsEdit [data-app=avas]'); await page.click('#appsEdit [data-app=goride]');
+    ok(await page.evaluate(() => FF.S.apps.map(a => a.id).join()) === 'goride', 'last app cannot be turned off');
+    await page.click('#appsEdit [data-app=avas]');
+    await shot(page, 'settings-apps');
+    await page.click('.tabs button[data-v=add]');
+    ok((await page.$$eval('#appChips button', b => b.map(x => x.textContent).join('|'))) === 'Avas Ride|GoRide', 'fare form shows only apps that are on');
+    ok((await page.getAttribute('meta[name=viewport]', 'content')).includes('user-scalable=no'), 'zoom turned off');
+    const fs16 = await page.$$eval('input:not([type=file]):not([type=hidden])', els => Math.min(...els.map(e => parseFloat(getComputedStyle(e).fontSize))) + 'px');
+    ok(fs16 === '16px', 'inputs are 16px so phones do not zoom on focus');
+    const bar = await page.$eval('.tabs', e => { const r = e.getBoundingClientRect(); return [r.bottom, innerHeight]; });
+    ok(Math.abs(bar[0] - bar[1]) < 1, 'tab bar sits on the bottom edge');
+    await ctx.close(); }
 
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
