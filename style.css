@@ -208,3 +208,17 @@ input:focus{border-color:var(--brand)}
 .calKey{display:flex;gap:14px;font-size:11px;color:var(--muted);margin:8px 4px 0;flex-wrap:wrap}
 .calKey i{font-style:normal}
 #calTotals .big{font-size:26px}
+
+/* online / offline shift button */
+.shiftBtn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 13px 7px 11px;font-size:12px;font-weight:700;box-shadow:var(--shadow)}
+.shiftBtn i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.shiftBtn.on{background:color-mix(in srgb,var(--pos) 14%,var(--card));border-color:color-mix(in srgb,var(--pos) 45%,transparent);color:var(--pos)}
+.shiftBtn.on i{background:var(--pos);animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--pos) 60%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.shiftInfo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:11px;color:rgba(255,255,255,.78);margin-top:10px;font-variant-numeric:tabular-nums}
+.shiftInfo span{display:inline-flex;align-items:center;gap:5px}
+.shiftInfo i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.5)}
+.shiftInfo i.live{background:var(--heroPos)}
+.shiftInfo em{font-style:normal;opacity:.6}
+.shiftInfo b{margin-left:auto;font-weight:650;color:#fff}
+.calGrid button.shift .d::after{content:"";display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--brand2);margin-left:2px;vertical-align:super}

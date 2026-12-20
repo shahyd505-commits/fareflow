@@ -1,5 +1,5 @@
-const CACHE = 'fareflow-v6';
-const FILES = ['./', 'index.html', 'style.css?v=2.0.2', 'app.js?v=2.0.2', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'fareflow-v7';
+const FILES = ['./', 'index.html', 'style.css?v=2.1.0', 'app.js?v=2.1.0', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' skips the browser's HTTP cache so a new version never stores old files.

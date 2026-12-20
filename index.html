@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=2.0.2">
+<link rel="stylesheet" href="style.css?v=2.1.0">
 </head>
 <body>
 <header class="top">
@@ -19,7 +19,7 @@
     <span class="sub" id="topSub">Ride earnings</span>
     <h1 id="topTitle">FareFlow</h1>
   </div>
-  <span class="logo" aria-hidden="true"><img src="icon.svg" alt=""></span>
+  <button class="shiftBtn" id="shiftBtn" type="button"><i></i><span>Go online</span></button>
 </header>
 
 <main>
@@ -48,6 +48,7 @@
         <button class="ring" id="goalRing" aria-label="Income goal"></button>
       </div>
       <div class="chart" id="chart"></div>
+      <div class="shiftInfo" id="shiftInfo" hidden></div>
       <div class="pills">
         <div><span class="lbl"><i class="dotI"></i>Income</span><b id="incTotal">0.00</b></div>
         <div><span class="lbl"><i class="dotE"></i>Expenses</span><b id="expTotal">0.00</b></div>
@@ -81,7 +82,7 @@
       <div class="calHead" id="calHead"></div>
       <div class="calGrid" id="calGrid"></div>
     </div>
-    <div class="calKey"><span><i class="pos">●</i> Income</span><span><i class="neg">●</i> Expenses</span><span>Tap a day for details</span></div>
+    <div class="calKey"><span><i class="pos">●</i> Income</span><span><i class="neg">●</i> Expenses</span><span>Days follow your shifts · tap a day for details</span></div>
     <div class="card hero" id="calTotals"></div>
   </section>
 
@@ -180,7 +181,7 @@
       <label class="fileBtn">Restore from backup file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
       <p class="muted" id="lastBackup"></p>
     </div>
-    <p class="muted center">FareFlow v2.0.2 · works offline</p>
+    <p class="muted center">FareFlow v2.1.0 · works offline</p>
   </section>
 </main>
 
@@ -193,6 +194,6 @@
 </nav>
 
 <div id="toast" role="status"></div>
-<script src="app.js?v=2.0.2"></script>
+<script src="app.js?v=2.1.0"></script>
 </body>
 </html>
