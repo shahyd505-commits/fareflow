@@ -13,6 +13,7 @@
 [data-theme=night]{--bg:#0d1113;--card:#161c1f;--ink:#e9eef0;--muted:#8d989f;--line:#242c31;--seg:#1e252a;--brand:#145052;--deep:#071a1b;--glow:#2fd1b5;--brand2:#f2b84b;--pos:#4fd18e;--neg:#ff8a73;--tabOn:#7fe0d4;--shadow:none;color-scheme:dark}
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 "Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -23,7 +24,7 @@ svg{stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-lin
 .top h1{margin:0;font-size:20px;font-weight:750;letter-spacing:-.4px}
 .top .sub{color:var(--muted);font-size:11.5px;font-weight:500}
 .top .logo img{width:34px;height:34px;border-radius:11px;display:block;box-shadow:var(--shadow)}
-main{padding:4px 14px calc(104px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
+main{padding:4px 14px calc(92px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
 .view{display:none}.view.active{display:block;animation:in .25s ease}
 @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
@@ -150,7 +151,7 @@ h2{font-size:12.5px;font-weight:700;color:var(--ink);margin:20px 4px 8px;letter-
 /* form */
 form label{display:block;margin-top:14px;font-size:11.5px;font-weight:600;color:var(--muted)}
 form label input{display:block;width:100%;margin-top:6px}
-input[type=number],input[type=text],input[type=date],.addRow input{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px;color:var(--ink);min-height:44px;outline:none;transition:border-color .15s}
+input[type=number],input[type=text],input[type=date],.addRow input{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;color:var(--ink);min-height:44px;outline:none;transition:border-color .15s}
 input:focus{border-color:var(--brand)}
 #amount{font-size:26px;font-weight:750;letter-spacing:-.5px;min-height:56px}
 #incomeFields,#expenseFields{margin-top:14px}
@@ -174,7 +175,7 @@ input:focus{border-color:var(--brand)}
 .editList li{display:flex;align-items:center;justify-content:space-between;padding:8px 2px;border-bottom:1px solid var(--line);font-size:13.5px}
 .editList li button{border:0;background:none;color:var(--neg);font-size:12px;font-weight:600;padding:6px}
 .addRow{display:flex;gap:8px;margin-top:10px}
-.addRow input{flex:1;min-width:0;min-height:40px;padding:8px 10px;font-size:13.5px}
+.addRow input{flex:1;min-width:0;min-height:40px;padding:8px 10px;font-size:16px}
 .addRow button{border:0;background:var(--brand);color:#fff;border-radius:12px;padding:0 14px;font-weight:700;font-size:13px}
 .themes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .themes button{border:2px solid var(--line);background:var(--card);border-radius:14px;padding:9px 6px 7px;font-size:12px;font-weight:600}
@@ -182,7 +183,7 @@ input:focus{border-color:var(--brand)}
 .themes .sw{height:26px;border-radius:8px;margin-bottom:6px}
 
 /* floating tab bar */
-.tabs{position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:536px;margin:0 auto;display:flex;align-items:center;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:24px;padding:6px;z-index:6;box-shadow:0 10px 30px -8px rgba(0,0,0,.18)}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:6px max(10px,calc(50% - 270px)) calc(6px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 -8px 26px -12px rgba(0,0,0,.16)}
 .tabs button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;font-size:10px;font-weight:600;color:var(--muted);padding:5px 0;gap:2px;border-radius:16px}
 .tabs button.on{color:var(--tabOn,var(--brand))}
 .tabs svg{width:20px;height:20px}
@@ -190,7 +191,7 @@ input:focus{border-color:var(--brand)}
 .tabs button.add span{background:linear-gradient(145deg,var(--brand),var(--deep));color:#fff;width:46px;height:46px;border-radius:16px;display:grid;place-items:center;box-shadow:0 8px 18px -6px color-mix(in srgb,var(--brand) 85%,transparent)}
 .tabs button.add svg{width:20px;height:20px;stroke-width:2.6}
 
-#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;transition:.2s;pointer-events:none;z-index:9}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;transition:.2s;pointer-events:none;z-index:9}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 [hidden]{display:none!important}
 
@@ -224,7 +225,7 @@ input:focus{border-color:var(--brand)}
 .calGrid button.shift .d::after{content:"";display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--brand2);margin-left:2px;vertical-align:super}
 
 /* ---------- accounts (cloud.js) ---------- */
-input[type=tel],input[type=password]{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px;color:var(--ink);min-height:44px;outline:none;transition:border-color .15s}
+input[type=tel],input[type=password]{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;color:var(--ink);min-height:44px;outline:none;transition:border-color .15s}
 input:disabled{opacity:.6}
 html.gated body{overflow:hidden}
 html.gated .top,html.gated main,html.gated .tabs{visibility:hidden}
@@ -285,3 +286,24 @@ html.gated .top,html.gated main,html.gated .tabs{visibility:hidden}
 .sheetBody h2{font-size:16px;margin:16px 0 4px}
 .sheetBody p.muted{margin:10px 0 0}
 @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+
+/* ---------- collapsible settings ---------- */
+details.fold{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+details.fold[hidden]{display:none}
+details.fold>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:14px 14px;font-weight:700;font-size:13.5px;cursor:pointer;user-select:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:-4px 4px 0 4px;transition:transform .2s;flex:none}
+details.fold[open]>summary::after{transform:rotate(225deg);margin-top:4px}
+details.fold>summary .sv{margin-left:auto;color:var(--muted);font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+details.fold>.card{border:0;box-shadow:none;border-radius:0;padding-top:0;margin:0}
+details.fold>.themes,details.fold>.seg{margin:0 14px 14px}
+details.fold[open]>*:not(summary){animation:in .2s ease}
+#view-settings>details.fold:first-child{margin-top:12px}
+.toggleList{list-style:none;margin:8px 0 0;padding:0}
+.toggleList li{display:flex;align-items:center;justify-content:space-between;padding:9px 2px;border-bottom:1px solid var(--line);font-size:13.5px;font-weight:600}
+.toggleList li:last-child{border-bottom:0}
+.toggleList .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px}
+.switch{width:46px;height:28px;border-radius:999px;border:0;background:var(--seg);position:relative;padding:0;flex:none;transition:background .2s}
+.switch i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}
+.switch.on{background:var(--pos)}
+.switch.on i{transform:translateX(18px)}

@@ -492,6 +492,7 @@ async function drawDrivers() {
   const q = driverQuery.trim().toLowerCase();
   const list = drivers.filter(d => !q || [d.full_name, d.mobile, d.vehicle_number, d.vehicle_model].some(v => String(v || '').toLowerCase().includes(q)));
   const weekAgo = Date.now() - 7 * 864e5;
+  const svd = $('#sv-drivers'); if (svd) svd.textContent = drivers.length;
   $('#driverCount').textContent = `${drivers.length} registered · ${drivers.filter(d => d.last_seen_at && Date.parse(d.last_seen_at) > weekAgo).length} active this week` + (q ? ` · ${list.length} shown` : '');
   $('#driverList').innerHTML = list.map(d => `
     <div class="driver">
