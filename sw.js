@@ -1,5 +1,5 @@
-const CACHE = 'fareflow-v7';
-const FILES = ['./', 'index.html', 'style.css?v=2.1.0', 'app.js?v=2.1.0', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'fareflow-v8';
+const FILES = ['./', 'index.html', 'style.css?v=3.0.0', 'app.js?v=3.0.0', 'config.js?v=3.0.0', 'cloud.js?v=3.0.0', 'vendor/supabase-2.120.1.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' skips the browser's HTTP cache so a new version never stores old files.
@@ -12,8 +12,9 @@ self.addEventListener('activate', e => {
 // no-cache makes the browser check with the server instead of reusing a stale HTTP-cached copy.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  const sameOrigin = new URL(e.request.url).origin === location.origin;
-  const req = sameOrigin ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : e.request;
+  // Leave the account server (Supabase) alone: its answers must never come from the cache.
+  if (new URL(e.request.url).origin !== location.origin) return;
+  const req = new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' });
   e.respondWith(
     fetch(req).then(res => {
       const copy = res.clone();
