@@ -262,6 +262,32 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok((await page.$$eval('#routesEdit .rfrom', els => els.map(e => e.textContent).join('|'))).includes('T 1 (International) ↔'), 'new place gets its own group, with terminal name');
     await ctx.close(); }
 
+
+  // 12. goal bubble and chart bubbles
+  { const d0 = new Date(), iso = d => d.toISOString().slice(0, 10), loc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const t = loc(d0), y = loc(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 1));
+    const E = (id, amt, date) => ({ id, type: 'income', amount: amt, date, app: 'avas', ts: 1 });
+    const { ctx, page } = await device(false, { theme: 'night', goals: { day: 500, week: 0, month: 0 },
+      entries: [E('a', 100, t), E('b', 120, t), E('c', 80, t), E('d', 250, y), E('e', 200, y), { id: 'x', type: 'expense', amount: 40, date: t, cat: 'fuel', ts: 2 }] });
+    ok(!(await page.$('#chart .peak')), 'no total label on the chart');
+    await page.click('#goalRing'); await page.waitForTimeout(250);
+    ok(await page.isVisible('#view-home') && await page.isVisible('#pop'), 'goal circle opens a bubble, not Settings');
+    const g = await page.textContent('#pop');
+    ok(g.includes('Daily goal') && g.includes('Today') && g.includes('Yesterday') && g.includes('300.00') && g.includes('450.00') && g.includes('60%') && g.includes('90%'), 'bubble compares today and yesterday against the goal');
+    ok(g.includes('150.00') && g.includes('less than yesterday'), 'bubble shows the difference from yesterday');
+    await shot(page, 'goal-bubble');
+    await page.click('.pills'); await page.waitForTimeout(150);
+    ok(await page.isHidden('#pop'), 'tapping elsewhere closes the bubble');
+    await page.click(`#chart .col[data-day="${t}"]`); await page.waitForTimeout(250);
+    const b = await page.textContent('#pop');
+    ok(b.includes('Today') && b.includes('MVR 300.00') && b.includes('3 trips') && b.includes('40.00 spent'), 'tapping a bar shows that day in a bubble: ' + b.trim());
+    await shot(page, 'bar-bubble');
+    await page.click(`#chart .col[data-day="${y}"]`); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('MVR 450.00'), 'tapping another bar switches the bubble');
+    await page.click('#goalRing'); await page.waitForTimeout(200); await page.click('#popEditGoal'); await page.waitForTimeout(300);
+    ok(await page.isVisible('#view-settings') && await page.isVisible('.goals'), '"Change goal" in the bubble opens the goals setting');
+    await ctx.close(); }
+
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
 
