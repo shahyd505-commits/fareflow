@@ -139,6 +139,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- navigation ----------
 function show(v) {
+  closePop();
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   const h = new Date().getHours();
@@ -251,8 +252,10 @@ function renderHome() {
   $('#chart').innerHTML = days.map((x, i) => {
     const k = iso(x), lab = many ? (x.getDate() === 1 || x.getDate() % 7 === 1 ? x.getDate() : '') : DAYS[x.getDay()].charAt(0);
     const cls = k === t ? 'cur' : k > t ? 'fut' : (period === 'day' && k === lo ? 'sel' : '');
-    return `<div class="col ${cls}" title="${nice(x)}: ${fmt(vals[i])}"><i class="b" style="height:${Math.max(vals[i] / max * 100, 4).toFixed(1)}%"></i><span class="x">${lab}</span></div>`;
-  }).join('') + (max > 1 ? `<span class="peak">${short(max)}</span>` : '');
+    return `<button type="button" class="col ${cls}" data-day="${k}" aria-label="${nice(x)}"><i class="b" style="height:${Math.max(vals[i] / max * 100, 4).toFixed(1)}%"></i><span class="x">${lab}</span></button>`;
+  }).join('');
+  $$('#chart .col').forEach(c => c.onclick = () => dayBubble(c));
+  if (popFor && !document.contains(popFor)) closePop();
 
   // shift hours for this period
   const sh = shiftsOn(lo, hi), ms = sh.reduce((t, x) => t + shiftMs(x), 0), hrs = ms / 3600000;
@@ -320,10 +323,67 @@ function renderHome() {
   $('#periodList').innerHTML = list.length ? listHtml(recent, period !== 'day') : '<div class="empty">Nothing logged yet.<br>Tap <b>+</b> to record a fare or an expense.</div>';
 }
 $('#seeAll').onclick = () => show('history');
-$('#goalRing').onclick = () => {
-  show('settings');
+function openGoalSettings() {
+  closePop(); show('settings');
+  const f = $('#fold-goals'); if (f) f.open = true;
   setTimeout(() => $('.goals')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+}
+$('#goalRing').onclick = () => {
+  const goal = +(S.goals?.[period]) || 0;
+  if (!goal) return openGoalSettings();
+  goalBubble($('#goalRing'), goal);
 };
+
+// ---------- floating bubbles (goal ring, chart bars) ----------
+let popFor = null;
+function closePop() { $('#pop').hidden = true; popFor = null; $$('#chart .col.tap').forEach(c => c.classList.remove('tap')); }
+function openPop(anchor, html) {
+  if (popFor === anchor) return closePop();
+  closePop();
+  const pop = $('#pop'); pop.innerHTML = html + '<i class="arr"></i>'; pop.hidden = false; popFor = anchor; popAt = Date.now();
+  const a = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  const cx = a.left + a.width / 2, left = Math.min(Math.max(10, cx - w / 2), innerWidth - w - 10);
+  const below = a.top - h - 12 < 70; // not enough room above (under the header): show below
+  pop.style.left = left + 'px';
+  pop.style.top = (below ? a.bottom + 10 : a.top - h - 10) + 'px';
+  pop.classList.toggle('below', below);
+  pop.querySelector('.arr').style.left = Math.min(Math.max(14, cx - left), w - 14) + 'px';
+}
+document.addEventListener('click', ev => { if (popFor && !ev.target.closest('#pop') && !popFor.contains(ev.target)) closePop(); }, true);
+// Close when the driver scrolls (but not for the small scroll that can happen while the tap lands).
+let popAt = 0;
+$('main').addEventListener('scroll', () => popFor && Date.now() - popAt > 350 && closePop(), { passive: true });
+window.addEventListener('resize', () => popFor && closePop());
+
+const incomeOn = (lo, hi) => inRange(lo, hi).filter(e => e.type === 'income');
+function goalBubble(anchor, goal) {
+  const r = range(), pr = prevRange(r);
+  const cur = incomeOn(iso(r[0]), iso(r[1])), prev = incomeOn(iso(pr[0]), iso(pr[1]));
+  const I = sumOf(cur), P = sumOf(prev), diff = I - P;
+  const word = { day: 'Daily', week: 'Weekly', month: 'Monthly' }[period];
+  const nowL = { day: 'Today', week: 'This week', month: 'This month' }[period], prevL = { day: 'Yesterday', week: 'Last week', month: 'Last month' }[period];
+  const isNow = iso(r[0]) <= today() && today() <= iso(r[1]);
+  const row = (label, v, n) => { const p = Math.round(v / goal * 100);
+    return `<div class="gRow"><div class="gTop"><span>${label}</span><b>${fmt(v)}</b><em class="${p >= 100 ? 'pos' : ''}">${p}%</em></div>
+      <div class="gBar"><i style="width:${Math.min(p, 100)}%"></i></div><small>${n} trip${n === 1 ? '' : 's'}${p >= 100 ? ' · goal reached' : ` · ${fmt(goal - v)} short`}</small></div>`; };
+  const tripsN = l => l.reduce((t, e) => t + tripsOf(e), 0);
+  const verdict = !I && !P ? 'No fares yet in either period.'
+    : diff === 0 ? `Same as ${prevL.toLowerCase()}.`
+    : `<b class="${diff > 0 ? 'pos' : 'neg'}">${diff > 0 ? '▲' : '▼'} ${fmt(Math.abs(diff))}</b> ${diff > 0 ? 'more' : 'less'} than ${prevL.toLowerCase()}`;
+  openPop(anchor, `<div class="pHead"><b>${word} goal</b><span>MVR ${fmt(goal)}</span></div>
+    ${row(isNow ? nowL : periodLabel(r), I, tripsN(cur))}
+    ${row(isNow ? prevL : periodLabel(pr), P, tripsN(prev))}
+    <p class="pFoot">${verdict}</p>
+    <button type="button" class="pLink" id="popEditGoal">Change goal</button>`);
+  $('#popEditGoal').onclick = openGoalSettings;
+}
+function dayBubble(col) {
+  const k = col.dataset.day, list = inRange(k, k);
+  const inc = list.filter(e => e.type === 'income'), I = sumOf(inc), X = sumOf(list.filter(e => e.type === 'expense')), n = inc.reduce((t, e) => t + tripsOf(e), 0);
+  const label = k === today() ? 'Today' : k === iso(addDays(new Date(), -1)) ? 'Yesterday' : nice(parse(k));
+  openPop(col, `<div class="pDay"><small>${label}</small><b>MVR ${fmt(I)}</b><span>${n} trip${n === 1 ? '' : 's'}${X ? ` · ${fmt(X)} spent` : ''}</span></div>`);
+  col.classList.add('tap');
+}
 
 // ---------- list rendering ----------
 function itemHtml(e) {
