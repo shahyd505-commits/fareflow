@@ -15,8 +15,11 @@
 </head>
 <body>
 <header class="top">
-  <h1>FareFlow</h1>
-  <span class="sub" id="topSub">Ride earnings</span>
+  <div>
+    <span class="sub" id="topSub">Ride earnings</span>
+    <h1 id="topTitle">FareFlow</h1>
+  </div>
+  <span class="logo" aria-hidden="true"><img src="icon.svg" alt=""></span>
 </header>
 
 <main>
@@ -27,41 +30,52 @@
       <button data-p="week">Week</button>
       <button data-p="month">Month</button>
     </div>
-    <div class="periodNav">
-      <button class="icon" id="prevP" aria-label="Previous">‹</button>
-      <span id="periodLabel"></span>
-      <button class="icon" id="nextP" aria-label="Next">›</button>
-    </div>
 
-    <div class="card hero">
-      <div class="lbl">Net profit</div>
-      <div class="big" id="netTotal">MVR 0.00</div>
-      <div class="row3">
-        <div><div class="lbl">Income</div><div class="pos" id="incTotal">0.00</div></div>
-        <div><div class="lbl">Expenses</div><div class="neg" id="expTotal">0.00</div></div>
-        <div><div class="lbl">Trips</div><div id="tripTotal">0</div></div>
+    <div class="card hero dash">
+      <div class="heroTop">
+        <div class="periodNav">
+          <button class="icon" id="prevP" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <span id="periodLabel"></span>
+          <button class="icon" id="nextP" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div>
+      </div>
+      <div class="heroMain">
+        <div>
+          <div class="lbl">Net profit</div>
+          <div class="big"><small>MVR</small><span id="netTotal">0.00</span></div>
+          <div class="delta" id="netDelta"></div>
+        </div>
+        <button class="ring" id="goalRing" aria-label="Income goal"></button>
+      </div>
+      <div class="chart" id="chart"></div>
+      <div class="pills">
+        <div><span class="lbl"><i class="dotI"></i>Income</span><b id="incTotal">0.00</b></div>
+        <div><span class="lbl"><i class="dotE"></i>Expenses</span><b id="expTotal">0.00</b></div>
+        <div><span class="lbl"><i class="dotT"></i>Trips</span><b id="tripTotal">0</b></div>
       </div>
     </div>
 
-    <h2>By ride app</h2>
-    <div id="perApp"></div>
+    <div class="bento" id="bento"></div>
 
-    <h2>Trips by route</h2>
+    <div class="sect"><h2>Ride apps</h2></div>
+    <div class="card" id="perApp"></div>
+
+    <div class="sect"><h2>Top routes</h2></div>
     <div class="card" id="perRoute"></div>
 
-    <h2>Expenses by type</h2>
+    <div class="sect"><h2>Expenses</h2></div>
     <div class="card" id="perCat"></div>
 
-    <h2>Entries in this period</h2>
+    <div class="sect"><h2>Activity</h2><button class="link" id="seeAll">See all</button></div>
     <div id="periodList" class="list"></div>
   </section>
 
   <!-- CALENDAR -->
   <section id="view-calendar" class="view">
-    <div class="periodNav" style="margin-top:0">
-      <button class="icon" id="calPrev" aria-label="Previous month">‹</button>
+    <div class="periodNav">
+      <button class="icon" id="calPrev" aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
       <span id="calLabel"></span>
-      <button class="icon" id="calNext" aria-label="Next month">›</button>
+      <button class="icon" id="calNext" aria-label="Next month"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
     <div class="cal">
       <div class="calHead" id="calHead"></div>
@@ -125,6 +139,14 @@
     <h2>Color theme</h2>
     <div class="themes" id="themePick"></div>
 
+    <h2>Income goals</h2>
+    <div class="card goals">
+      <p class="muted">Set targets to fill the ring on your dashboard. Leave blank to hide it.</p>
+      <label>Daily<input type="number" inputmode="decimal" min="0" step="1" data-goal="day" placeholder="e.g. 500"></label>
+      <label>Weekly<input type="number" inputmode="decimal" min="0" step="1" data-goal="week" placeholder="e.g. 3000"></label>
+      <label>Monthly<input type="number" inputmode="decimal" min="0" step="1" data-goal="month" placeholder="e.g. 12000"></label>
+    </div>
+
     <h2>Ride apps</h2>
     <div class="card">
       <ul id="appsEdit" class="editList"></ul>
@@ -158,14 +180,14 @@
       <label class="fileBtn">Restore from backup file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
       <p class="muted" id="lastBackup"></p>
     </div>
-    <p class="muted center">FareFlow v1.2 · works offline</p>
+    <p class="muted center">FareFlow v2.0 · works offline</p>
   </section>
 </main>
 
 <nav class="tabs">
-  <button data-v="home" class="on"><span><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M6 16v-5M11 16V6M16 16v-8M21 16v-3"/></svg></span>Summary</button>
+  <button data-v="home" class="on"><span><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></span>Home</button>
   <button data-v="calendar"><span><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>Calendar</button>
-  <button data-v="add" class="add"><span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>Add</button>
+  <button data-v="add" class="add"><span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><em>Add</em></button>
   <button data-v="history"><span><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>History</button>
   <button data-v="settings"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>Settings</button>
 </nav>
