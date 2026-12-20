@@ -231,6 +231,7 @@ async function adopt(u) {
   hideGate();
   renderAccount();
   await sync();
+  FF.remindOnline?.();
   loadProfile();
 }
 async function loadProfile() {

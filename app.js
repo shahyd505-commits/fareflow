@@ -114,13 +114,16 @@ const shiftsOn = (lo, hi) => [...S.shifts, ...(S.online ? [{ ...S.online, end: n
 const shiftMs = x => (x.end || Date.now()) - x.start;
 function drawShiftBtn() {
   const b = $('#shiftBtn'); if (!b) return;
-  b.classList.toggle('on', !!S.online);
-  b.querySelector('span').textContent = S.online ? `Online · ${dur(Date.now() - S.online.start)}` : 'Go online';
+  b.classList.toggle('on', !!S.online); b.classList.toggle('off', !S.online);
+  b.querySelector('span').textContent = S.online ? `Online · ${dur(Date.now() - S.online.start)}` : 'Offline';
+}
+function goOnline(msg) {
+  S.online = { id: uid(), date: today(), start: Date.now() };
+  save(); toast(msg || 'You are online. Trips count toward ' + nice(parse(S.online.date)));
 }
 $('#shiftBtn').onclick = () => {
   if (!S.online) {
-    S.online = { id: uid(), date: today(), start: Date.now() };
-    save(); toast('You are online. Trips count toward ' + nice(parse(S.online.date)));
+    goOnline();
   } else {
     const o = S.online;
     if (!confirm(`Go offline and end this shift?\nStarted ${hm(o.start)} · ${dur(Date.now() - o.start)} online`)) return;
@@ -149,7 +152,7 @@ function show(v) {
   if (v === 'history') renderHistory();
   if (v === 'calendar') renderCalendar();
   if (v === 'settings') renderSettings();
-  window.scrollTo(0, 0);
+  $('main').scrollTop = 0;
 }
 $$('.tabs button').forEach(b => b.onclick = () => { if (b.dataset.v === 'add') resetForm(); show(b.dataset.v); });
 
@@ -433,6 +436,10 @@ $('#entryForm').onsubmit = ev => {
   if (fType === 'expense' && !fCat) return toast('Pick an expense type');
   const id = $('#editId').value;
   const prev = S.entries.find(x => x.id === id);
+  let autoOn = false;
+  if (!prev && fType === 'income' && !S.online && ($('#date').value || today()) === today()) {
+    S.online = { id: uid(), date: today(), start: Date.now() }; autoOn = true; drawShiftBtn();
+  }
   const entry = {
     id: id || uid(), type: fType, amount: Math.round(amount * 100) / 100, date: $('#date').value || today(),
     app: fType === 'income' ? fApp : (prev?.app || ''), ts: prev?.ts || Date.now(),
@@ -446,7 +453,7 @@ $('#entryForm').onsubmit = ev => {
   } else { entry.cat = fCat; const n = $('#note').value.trim(); if (n) entry.note = n; }
   if (prev) Object.keys(prev).forEach(k => delete prev[k]), Object.assign(prev, entry); else S.entries.push(entry);
   save();
-  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(amount)} saved` : `−${fmt(amount)} saved`));
+  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(amount)} saved` + (autoOn ? ' · you are now online' : '') : `−${fmt(amount)} saved`));
   anchor = parse(entry.date);
   resetForm(); show('home');
 };
@@ -554,8 +561,27 @@ window.FF = {
   get S() { return S; },
   // Replace all data (after sign-in or sign-out). Does not trigger a sync.
   setState(next) { S = Object.assign(defaults(), next); normalizeApps(); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
-  persist, refresh, defaults, toast, esc, show, applyTheme,
+  persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline,
 };
+
+// ---------- ride cycle reminder ----------
+// Shown when the app opens (and when it comes back after a while) if the driver is offline.
+let hiddenAt = 0;
+function remindOnline() {
+  if (S.online || document.documentElement.classList.contains('gated') || !$('#remind').hidden) return;
+  $('#remind').hidden = false;
+}
+const closeRemind = () => { $('#remind').hidden = true; };
+$('#remindGo').onclick = () => {
+  closeRemind(); if (S.online) return;
+  goOnline(); drawShiftBtn(); resetForm(); anchor = parse(workDay()); refresh();
+};
+$('#remindLater').onclick = closeRemind;
+$('#remind .bg').onclick = closeRemind;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 10 * 60e3) remindOnline();
+});
 
 // ---------- start ----------
 // No zooming: iOS ignores user-scalable=no, so block pinch gestures there too.
@@ -565,6 +591,8 @@ drawShiftBtn();
 resetForm();
 anchor = parse(workDay());
 show('home');
+// With accounts on, cloud.js shows the reminder after sign-in and the first sync.
+setTimeout(() => { if (!window.FFCloud) remindOnline(); }, 400);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // Check for a new version on every open, and reload once when it takes over.
   const hadController = !!navigator.serviceWorker.controller;
