@@ -33,6 +33,8 @@ const defaults = () => ({
   weekStart: 0,
   theme: 'lagoon',
   goals: { day: 0, week: 0, month: 0 },
+  shifts: [],      // finished shifts: { id, date (work day = day it started), start, end } in ms
+  online: null,    // active shift: { id, date, start }
   lastBackup: null,
 });
 
@@ -75,6 +77,41 @@ function applyTheme() {
 }
 applyTheme();
 
+// ---------- shifts (Online / Offline) ----------
+// A shift can cross midnight. Everything logged while online belongs to the day the shift started.
+// The "work day" is the day the current (or just-finished) shift started.
+function workDay() {
+  if (S.online) return S.online.date;
+  const last = S.shifts[S.shifts.length - 1];
+  if (last && Date.now() - last.end < 6 * 3600000) return last.date;
+  return today();
+}
+const hm = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`; };
+const shiftsOn = (lo, hi) => [...S.shifts, ...(S.online ? [{ ...S.online, end: null }] : [])].filter(x => x.date >= lo && x.date <= hi);
+const shiftMs = x => (x.end || Date.now()) - x.start;
+function drawShiftBtn() {
+  const b = $('#shiftBtn'); if (!b) return;
+  b.classList.toggle('on', !!S.online);
+  b.querySelector('span').textContent = S.online ? `Online · ${dur(Date.now() - S.online.start)}` : 'Go online';
+}
+$('#shiftBtn').onclick = () => {
+  if (!S.online) {
+    S.online = { id: uid(), date: today(), start: Date.now() };
+    save(); toast('You are online. Trips count toward ' + nice(parse(S.online.date)));
+  } else {
+    const o = S.online;
+    if (!confirm(`Go offline and end this shift?\nStarted ${hm(o.start)} · ${dur(Date.now() - o.start)} online`)) return;
+    S.shifts.push({ ...o, end: Date.now() }); S.online = null; save();
+    toast('Shift ended · ' + dur(Date.now() - o.start));
+  }
+  drawShiftBtn(); resetForm(); anchor = parse(workDay());
+  if ($('#view-home').classList.contains('active')) renderHome();
+  if ($('#view-calendar').classList.contains('active')) renderCalendar();
+};
+setInterval(drawShiftBtn, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') drawShiftBtn(); });
+
 // ---------- navigation ----------
 function show(v) {
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
@@ -107,12 +144,13 @@ function range() {
 }
 function periodLabel([s, e]) {
   const t = today();
+  if (period === 'day' && S.online && iso(s) === S.online.date) return 'This shift';
   if (period === 'day') return iso(s) === t ? 'Today' : iso(s) === iso(addDays(new Date(), -1)) ? 'Yesterday' : nice(s);
   if (period === 'week') return `${s.getDate()} ${MONTHS[s.getMonth()]} – ${e.getDate()} ${MONTHS[e.getMonth()]}`;
   return `${['January','February','March','April','May','June','July','August','September','October','November','December'][s.getMonth()]} ${s.getFullYear()}`;
 }
 $$('#periodSeg button').forEach(b => b.onclick = () => {
-  period = b.dataset.p; anchor = new Date();
+  period = b.dataset.p; anchor = parse(workDay());
   $$('#periodSeg button').forEach(x => x.classList.toggle('on', x === b)); renderHome();
 });
 function shift(dir) {
@@ -134,6 +172,7 @@ const ICONS = {
   trip: svgI('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   margin: svgI('<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>'),
   route: svgI('<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/>'),
+  clock: svgI('<path d="M12 2v3M5 12H2M22 12h-3"/><circle cx="12" cy="13" r="7"/><path d="M12 10v3h2.5"/>'),
   star: svgI('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'),
 };
 
@@ -190,6 +229,15 @@ function renderHome() {
     return `<div class="col ${cls}" title="${nice(x)}: ${fmt(vals[i])}"><i class="b" style="height:${Math.max(vals[i] / max * 100, 4).toFixed(1)}%"></i><span class="x">${lab}</span></div>`;
   }).join('') + (max > 1 ? `<span class="peak">${short(max)}</span>` : '');
 
+  // shift hours for this period
+  const sh = shiftsOn(lo, hi), ms = sh.reduce((t, x) => t + shiftMs(x), 0), hrs = ms / 3600000;
+  const si = $('#shiftInfo');
+  if (sh.length && period === 'day') {
+    si.hidden = false;
+    si.innerHTML = sh.map(x => `<span><i class="${x.end ? '' : 'live'}"></i>${hm(x.start)} → ${x.end ? hm(x.end) + (iso(new Date(x.end)) !== x.date ? ' <em>next day</em>' : '') : 'now'}</span>`).join('') + `<b>${dur(ms)} online</b>`;
+  } else if (sh.length) { si.hidden = false; si.innerHTML = `<span><i></i>${sh.length} shift${sh.length > 1 ? 's' : ''}</span><b>${dur(ms)} online</b>`; }
+  else si.hidden = true;
+
   // bento tiles
   const rt = {};
   inc.forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0]; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
@@ -208,7 +256,7 @@ function renderHome() {
     tile('c1', 'trip', trips ? fmt(I / trips) : '–', 'avg per trip') +
     tile('c2', 'margin', I ? Math.round(N / I * 100) + '%' : '–', 'profit margin') +
     tile('c3', 'route', rr.length ? esc(rr[0][0]) : '–', rr.length ? `top route · ${rr[0][1][0]} trip${rr[0][1][0] > 1 ? 's' : ''}` : 'top route') +
-    tile('c4', 'star', best[0], esc(best[1]));
+    (hrs >= 0.1 ? tile('c4', 'clock', fmt(I / hrs), `per hour · ${dur(ms)} online`) : tile('c4', 'star', best[0], esc(best[1])));
 
   // per app: income and trips only (expenses are not split by app)
   const ids = [...new Set([...S.apps.map(a => a.id), ...inc.map(e => e.app).filter(Boolean)])];
@@ -298,10 +346,11 @@ function renderCalendar() {
   const prefix = `${y}-${pad(m + 1)}-`, t = today();
   const by = {};
   S.entries.forEach(e => { if (e.date.startsWith(prefix)) { const d = by[e.date] = by[e.date] || { i: 0, x: 0 }; if (e.type === 'income') d.i += e.amount; else d.x += e.amount; } });
+  const shiftDays = new Set(shiftsOn(prefix + '01', prefix + '31').map(x => x.date));
   let h = '<button class="blank" tabindex="-1"></button>'.repeat(lead);
   for (let d = 1; d <= days; d++) {
     const k = prefix + pad(d), v = by[k];
-    h += `<button data-day="${k}" class="${k === t ? 'today' : ''} ${v ? 'has' : ''}"><span class="d">${d}</span>${v?.i ? `<small class="pos">${short(v.i)}</small>` : ''}${v?.x ? `<small class="neg">${short(v.x)}</small>` : ''}</button>`;
+    h += `<button data-day="${k}" class="${k === t ? 'today' : ''} ${v ? 'has' : ''} ${shiftDays.has(k) ? 'shift' : ''}"><span class="d">${d}</span>${v?.i ? `<small class="pos">${short(v.i)}</small>` : ''}${v?.x ? `<small class="neg">${short(v.x)}</small>` : ''}</button>`;
   }
   $('#calGrid').innerHTML = h;
   $$('#calGrid button[data-day]').forEach(b => b.onclick = () => {
@@ -335,7 +384,7 @@ $$('#typeSeg button').forEach(b => b.onclick = () => { fType = b.dataset.t; draw
 
 function resetForm() {
   $('#entryForm').reset(); $('#editId').value = '';
-  $('#date').value = today();
+  $('#date').value = workDay();
   fType = 'income';
   fApp = S.entries.filter(e => e.type === 'income').sort((a, b) => b.ts - a.ts)[0]?.app || S.apps[0]?.id || null;
   if (!appById(fApp)) fApp = S.apps[0]?.id || null;
@@ -366,6 +415,8 @@ $('#entryForm').onsubmit = ev => {
     id: id || uid(), type: fType, amount: Math.round(amount * 100) / 100, date: $('#date').value || today(),
     app: fType === 'income' ? fApp : (prev?.app || ''), ts: prev?.ts || Date.now(),
   };
+  const sh = prev ? prev.shift : (S.online && entry.date === S.online.date ? S.online.id : null);
+  if (sh) entry.shift = sh;
   if (fType === 'income') {
     if (fRoute) entry.route = fRoute;
     if (prev?.trips) entry.trips = prev.trips; // keep counts from older entries
@@ -453,13 +504,15 @@ $('#importFile').onchange = ev => {
     const d = JSON.parse(t);
     if (!Array.isArray(d.entries) || !Array.isArray(d.apps) || !Array.isArray(d.cats)) throw new Error('bad');
     if (!confirm(`Restore ${d.entries.length} entries from this backup? This replaces what is on this phone now.`)) return;
-    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
+    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, shifts: Array.isArray(d.shifts) ? d.shifts : [], online: d.online || null, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
     save(); applyTheme(); renderSettings(); toast('Backup restored');
   }).catch(() => toast('That file is not a FareFlow backup')).finally(() => ev.target.value = '');
 };
 
 // ---------- start ----------
+drawShiftBtn();
 resetForm();
+anchor = parse(workDay());
 show('home');
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // Check for a new version on every open, and reload once when it takes over.
