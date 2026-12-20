@@ -236,6 +236,32 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok(await pg.isVisible('#remind'), 'reminder shows after signing in');
     await E.ctx.close(); }
 
+
+  // 11. routes grouped by start, edit mode, From × To picker
+  { const { ctx, page } = await device(false, { theme: 'night', routes: [...['Malé × Malé','Malé × PH 1','Malé × PH 2','Malé × T 1','Malé × T 2','Malé × T 3','PH 1 × T 1','PH 1 × T 2','PH 1 × T 3','PH 2 × T 1','PH 2 × T 2','PH 2 × T 3','PH 1 × PH 2'].map((n, i) => ({ id: 'r' + (i + 1), name: n })), { id: 'rb', name: 'BONUS' }],
+      entries: [{ id: 'e1', type: 'income', amount: 50, date: '2026-12-19', app: 'avas', route: 'r2', ts: 1 }] });
+    await page.click('.tabs button[data-v=settings]'); await page.click('#fold-routes summary'); await page.waitForTimeout(300);
+    const groups = await page.$$eval('#routesEdit .rfrom', els => els.map(e => e.textContent).join('|'));
+    ok(groups === 'From Malé to|From PH 1 to|From PH 2 to|Other', 'routes grouped by starting point: ' + groups);
+    ok((await page.$$('#routesEdit .rchip')).length === 14, 'all 14 routes kept, including BONUS');
+    await page.locator('#fold-routes').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'routes');
+    await page.click('#routesEdit [data-route=r1]');
+    ok(await page.evaluate(() => FF.S.routes.length) === 14, 'tapping a route outside edit mode does nothing');
+    await page.click('#routeEditBtn'); await page.waitForTimeout(250); await shot(page, 'routes-edit');
+    await page.click('#routesEdit [data-route=r1]');
+    ok(await page.evaluate(() => !FF.S.routes.some(r => r.id === 'r1')), 'edit mode removes a route');
+    await page.click('#routesEdit [data-route=r2]');
+    ok(await page.evaluate(() => !FF.S.routes.some(r => r.id === 'r2')), 'removing a used route asks first, then removes');
+    await page.click('#routeEditBtn');
+    await page.selectOption('#routeFrom', 'T 1'); await page.selectOption('#routeTo', 'PH 1'); await page.click('#addRouteForm .routePick button');
+    ok(await page.evaluate(() => !FF.S.routes.some(r => r.name === 'T 1 × PH 1')), 'reverse duplicate (PH 1 × T 1) is not added again');
+    await page.selectOption('#routeFrom', 'T 1'); await page.selectOption('#routeTo', 'T 2'); await page.click('#addRouteForm .routePick button');
+    ok(await page.evaluate(() => FF.S.routes.some(r => r.name === 'T 1 × T 2')), 'From × To picker adds a route');
+    await page.fill('#newRoute', 'Airport run'); await page.press('#newRoute', 'Enter');
+    ok(await page.evaluate(() => FF.S.routes.some(r => r.name === 'Airport run')), 'custom route name can still be added');
+    ok((await page.$$eval('#routesEdit .rfrom', els => els.map(e => e.textContent).join('|'))).includes('From T 1 to'), 'new start point gets its own group');
+    await ctx.close(); }
+
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
 

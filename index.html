@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.2.0">
+<link rel="stylesheet" href="style.css?v=3.3.0">
 </head>
 <body>
 <header class="top">
@@ -169,8 +169,16 @@
     <details class="fold" id="fold-routes">
       <summary><span>Trip details (routes)</span><span class="sv" id="sv-routes"></span></summary>
       <div class="card">
-        <ul id="routesEdit" class="editList"></ul>
-        <form class="addRow" id="addRouteForm"><input id="newRoute" placeholder="Add a route, e.g. Malé × Hulhumalé" maxlength="40"><button>Add</button></form>
+        <div class="routeTop"><p class="muted">Grouped by where the trip starts.</p><button type="button" class="link" id="routeEditBtn">Edit</button></div>
+        <div id="routesEdit"></div>
+        <form class="routeAdd" id="addRouteForm">
+          <div class="lbl">Add a route</div>
+          <div class="routePick">
+            <select id="routeFrom" aria-label="From"></select><span>×</span><select id="routeTo" aria-label="To"></select>
+            <button type="button">Add</button>
+          </div>
+          <div class="addRow"><input id="newRoute" placeholder="Or type a name, e.g. Bonus" maxlength="40"><button>Add</button></div>
+        </form>
       </div>
     </details>
     <details class="fold" id="fold-cats">
@@ -198,7 +206,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.2.0 · works offline</p>
+    <p class="muted center">FareFlow v3.3.0 · works offline</p>
   </section>
 </main>
 
@@ -221,9 +229,9 @@
   </div>
 </div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.2.0"></script>
-<script src="config.js?v=3.2.0"></script>
+<script src="app.js?v=3.3.0"></script>
+<script src="config.js?v=3.3.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.2.0"></script>
+<script src="cloud.js?v=3.3.0"></script>
 </body>
 </html>
