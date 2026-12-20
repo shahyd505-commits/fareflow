@@ -242,7 +242,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
       entries: [{ id: 'e1', type: 'income', amount: 50, date: '2026-12-19', app: 'avas', route: 'r2', ts: 1 }] });
     await page.click('.tabs button[data-v=settings]'); await page.click('#fold-routes summary'); await page.waitForTimeout(300);
     const groups = await page.$$eval('#routesEdit .rfrom', els => els.map(e => e.textContent).join('|'));
-    ok(groups === 'From Malé to|From PH 1 to|From PH 2 to|Other', 'routes grouped by starting point: ' + groups);
+    ok(groups === 'Malé ↔|PH 1 ↔|PH 2 ↔|Other', 'routes grouped (both ways): ' + groups);
     ok((await page.$$('#routesEdit .rchip')).length === 14, 'all 14 routes kept, including BONUS');
     await page.locator('#fold-routes').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'routes');
     await page.click('#routesEdit [data-route=r1]');
@@ -259,7 +259,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok(await page.evaluate(() => FF.S.routes.some(r => r.name === 'T 1 × T 2')), 'From × To picker adds a route');
     await page.fill('#newRoute', 'Airport run'); await page.press('#newRoute', 'Enter');
     ok(await page.evaluate(() => FF.S.routes.some(r => r.name === 'Airport run')), 'custom route name can still be added');
-    ok((await page.$$eval('#routesEdit .rfrom', els => els.map(e => e.textContent).join('|'))).includes('From T 1 to'), 'new start point gets its own group');
+    ok((await page.$$eval('#routesEdit .rfrom', els => els.map(e => e.textContent).join('|'))).includes('T 1 (International) ↔'), 'new place gets its own group, with terminal name');
     await ctx.close(); }
 
   // dark theme screenshot of gate

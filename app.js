@@ -400,9 +400,9 @@ function chips(el, items, sel, onPick) {
 function drawRouteChips() {
   const el = $('#routeChips'), groups = new Map(), other = [];
   S.routes.forEach(r => { const p = splitRoute(r.name); if (p) { if (!groups.has(p[0])) groups.set(p[0], []); groups.get(p[0]).push([r, p[1]]); } else other.push([r, r.name]); });
-  const btn = ([r, label]) => `<button type="button" data-id="${esc(r.id)}" class="${r.id === fRoute ? 'on' : ''}" aria-label="${esc(r.name)}">${esc(label)}</button>`;
+  const btn = ([r, label]) => `<button type="button" data-id="${esc(r.id)}" class="${r.id === fRoute ? 'on' : ''} ${TERMINALS[label] ? 'term' : ''}" aria-label="${esc(r.name)}">${placeHtml(label)}</button>`;
   const row = (from, items) => `<div class="rrow"><span class="rlab">${from}</span><div class="chips">${items.map(btn).join('')}</div></div>`;
-  el.innerHTML = [...groups].map(([from, items]) => row(`${esc(from)} <i>→</i>`, items)).join('') + (other.length ? row('Other', other) : '');
+  el.innerHTML = [...groups].map(([from, items]) => row(`${placeHtml(from)} <i>↔</i>`, items)).join('') + (other.length ? row('Other', other) : '');
   el.querySelectorAll('button').forEach(b => b.onclick = () => {
     fRoute = fRoute === b.dataset.id ? null : b.dataset.id; // tap again to clear
     el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.id === fRoute));
@@ -512,15 +512,18 @@ function renderSettings() {
 }
 // ---------- routes: grouped by starting point, edit mode to remove, From × To picker to add ----------
 const PLACES = ['Malé', 'PH 1', 'PH 2', 'T 1', 'T 2', 'T 3'];
+// Airport terminals (Shahyd): T 1 International, T 2 Domestic, T 3 Seaplane. Every route works both ways.
+const TERMINALS = { 'T 1': 'International', 'T 2': 'Domestic', 'T 3': 'Seaplane' };
+const placeHtml = p => TERMINALS[p] ? `<span class="pl">${esc(p)}<small>${TERMINALS[p]}</small></span>` : esc(p);
 const splitRoute = n => { const p = String(n).split(/\s*×\s*/); return p.length === 2 && p[0] && p[1] ? p : null; };
 let routeEditing = false;
 function renderRoutes() {
   const groups = new Map(), other = [];
   S.routes.forEach(r => { const p = splitRoute(r.name); if (p) { if (!groups.has(p[0])) groups.set(p[0], []); groups.get(p[0]).push([r, p[1]]); } else other.push([r, r.name]); });
-  const chip = ([r, label]) => `<button type="button" class="rchip" data-route="${esc(r.id)}" ${routeEditing ? '' : 'tabindex="-1"'}>${esc(label)}${routeEditing ? '<i aria-hidden="true">×</i>' : ''}</button>`;
+  const chip = ([r, label]) => `<button type="button" class="rchip" data-route="${esc(r.id)}" ${routeEditing ? '' : 'tabindex="-1"'}>${placeHtml(label)}${routeEditing ? '<i aria-hidden="true">×</i>' : ''}</button>`;
   const block = (title, items) => `<div class="rgroup"><div class="rfrom">${title}</div><div class="rchips">${items.map(chip).join('')}</div></div>`;
   $('#routesEdit').className = routeEditing ? 'editing' : '';
-  $('#routesEdit').innerHTML = [...groups].map(([from, items]) => block(`From <b>${esc(from)}</b> to`, items)).join('')
+  $('#routesEdit').innerHTML = [...groups].map(([from, items]) => block(`<b>${esc(from)}</b>${TERMINALS[from] ? ' (' + TERMINALS[from] + ')' : ''} ↔`, items)).join('')
     + (other.length ? block('Other', other) : '') || '<div class="emptyMini">No routes yet. Add one below.</div>';
   $('#routeEditBtn').textContent = routeEditing ? 'Done' : 'Edit';
   $('#addRouteForm').hidden = routeEditing;
@@ -531,7 +534,7 @@ function renderRoutes() {
     S.routes = S.routes.filter(x => x.id !== r.id); save(); renderSettings(); toast(r.name + ' removed');
   });
   const places = [...new Set([...PLACES, ...S.routes.flatMap(r => splitRoute(r.name) || [])])];
-  const opts = places.map(p => `<option>${esc(p)}</option>`).join('');
+  const opts = places.map(p => `<option value="${esc(p)}">${esc(p)}${TERMINALS[p] ? ' · ' + TERMINALS[p] : ''}</option>`).join('');
   const f = $('#routeFrom'), t = $('#routeTo'), fv = f.value, tv = t.value;
   f.innerHTML = opts; t.innerHTML = opts;
   f.value = fv || 'Malé'; t.value = tv || 'PH 1';
@@ -547,7 +550,7 @@ $('#addRouteForm .routePick button').onclick = ev => {
   ev.preventDefault();
   const a = $('#routeFrom').value, b = $('#routeTo').value;
   // Malé × PH 1 and PH 1 × Malé are the same trip
-  if (S.routes.some(r => { const p = splitRoute(r.name); return p && p[0] === b && p[1] === a; })) return toast(`${b} × ${a} is already in the list`);
+  if (a !== b && S.routes.some(r => { const p = splitRoute(r.name); return p && p[0] === b && p[1] === a; })) return toast(`${b} × ${a} is already in the list (routes go both ways)`);
   addRoute(`${a} × ${b}`);
 };
 $('#addCatForm').onsubmit = ev => {
