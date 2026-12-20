@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.4.0">
+<link rel="stylesheet" href="style.css?v=3.5.0">
 </head>
 <body>
 <header class="top">
@@ -42,17 +42,17 @@
       <div class="heroMain">
         <div>
           <div class="lbl">Net profit</div>
-          <div class="big"><small>MVR</small><span id="netTotal">0.00</span></div>
-          <div class="delta" id="netDelta"></div>
+          <div class="big" data-tip="net" role="button" tabindex="0"><small>MVR</small><span id="netTotal">0.00</span></div>
+          <div class="delta" id="netDelta" data-tip="net" role="button" tabindex="0"></div>
         </div>
         <button class="ring" id="goalRing" aria-label="Income goal"></button>
       </div>
       <div class="chart" id="chart"></div>
-      <div class="shiftInfo" id="shiftInfo" hidden></div>
+      <div class="shiftInfo" id="shiftInfo" data-tip="hours" role="button" tabindex="0" hidden></div>
       <div class="pills">
-        <div><span class="lbl"><i class="dotI"></i>Income</span><b id="incTotal">0.00</b></div>
-        <div><span class="lbl"><i class="dotE"></i>Expenses</span><b id="expTotal">0.00</b></div>
-        <div><span class="lbl"><i class="dotT"></i>Trips</span><b id="tripTotal">0</b></div>
+        <div data-tip="inc" role="button" tabindex="0"><span class="lbl"><i class="dotI"></i>Income</span><b id="incTotal">0.00</b></div>
+        <div data-tip="exp" role="button" tabindex="0"><span class="lbl"><i class="dotE"></i>Expenses</span><b id="expTotal">0.00</b></div>
+        <div data-tip="trips" role="button" tabindex="0"><span class="lbl"><i class="dotT"></i>Trips</span><b id="tripTotal">0</b></div>
       </div>
     </div>
 
@@ -206,7 +206,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.4.0 · works offline</p>
+    <p class="muted center">FareFlow v3.5.0 · works offline</p>
   </section>
 </main>
 
@@ -230,9 +230,9 @@
 </div>
 <div id="pop" class="pop" role="dialog" hidden></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.4.0"></script>
-<script src="config.js?v=3.4.0"></script>
+<script src="app.js?v=3.5.0"></script>
+<script src="config.js?v=3.5.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.4.0"></script>
+<script src="cloud.js?v=3.5.0"></script>
 </body>
 </html>

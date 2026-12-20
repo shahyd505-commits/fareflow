@@ -276,7 +276,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok(g.includes('Daily goal') && g.includes('Today') && g.includes('Yesterday') && g.includes('300.00') && g.includes('450.00') && g.includes('60%') && g.includes('90%'), 'bubble compares today and yesterday against the goal');
     ok(g.includes('150.00') && g.includes('less than yesterday'), 'bubble shows the difference from yesterday');
     await shot(page, 'goal-bubble');
-    await page.click('.pills'); await page.waitForTimeout(150);
+    await page.click('.top h1'); await page.waitForTimeout(150);
     ok(await page.isHidden('#pop'), 'tapping elsewhere closes the bubble');
     await page.click(`#chart .col[data-day="${t}"]`); await page.waitForTimeout(250);
     const b = await page.textContent('#pop');
@@ -286,6 +286,39 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok((await page.textContent('#pop')).includes('MVR 450.00'), 'tapping another bar switches the bubble');
     await page.click('#goalRing'); await page.waitForTimeout(200); await page.click('#popEditGoal'); await page.waitForTimeout(300);
     ok(await page.isVisible('#view-settings') && await page.isVisible('.goals'), '"Change goal" in the bubble opens the goals setting');
+    await ctx.close(); }
+
+
+  // 13. every dashboard number explains itself in a bubble
+  { const d0 = new Date(), loc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const t = loc(d0), y = loc(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 1));
+    const at = h => { const x = new Date(d0); x.setHours(h, 10, 0, 0); return x.getTime(); };
+    const E = (id, amt, date, app, route, h) => ({ id, type: 'income', amount: amt, date, app, route, ts: at(h) });
+    const routes = [{ id: 'r1', name: 'Malé × Malé' }, { id: 'r4', name: 'Malé × T 1' }];
+    const { ctx, page } = await device(false, { theme: 'night', routes, goals: { day: 500 },
+      shifts: [{ id: 's1', date: t, start: at(16), end: at(16) + 4 * 3600e3 }, { id: 's0', date: y, start: at(16) - 864e5, end: at(16) - 864e5 + 5 * 3600e3 }],
+      entries: [E('a', 100, t, 'avas', 'r4', 18), E('b', 25, t, 'avas', 'r1', 18), E('c', 30, t, 'nala', 'r1', 19), E('d', 25, t, 'avas', 'r1', 18),
+        E('e', 200, y, 'avas', 'r4', 20), E('f', 30, y, 'nala', 'r1', 21),
+        { id: 'x', type: 'expense', amount: 40, date: t, cat: 'fuel', ts: at(17) }, { id: 'x2', type: 'expense', amount: 20, date: y, cat: 'fuel', ts: at(17) }] });
+    const tip = async (sel, must, name) => { await page.click(sel); await page.waitForTimeout(180);
+      const txt = (await page.textContent('#pop')) || ''; const vis = await page.isVisible('#pop');
+      ok(vis && must.every(m => txt.includes(m)), name + (vis && must.every(m => txt.includes(m)) ? '' : ' :: ' + txt.replace(/\s+/g, ' ')));
+      if (name.startsWith('[shot]')) await shot(page, 'tip-' + sel.replace(/[^a-z]/g, '').slice(0, 12));
+      await page.click('.top h1'); await page.waitForTimeout(120); };
+    await tip('.big[data-tip=net]', ['Net profit', '140.00', '+180.00', '−40.00', 'vs the day before'], '[shot] net profit bubble: income − expenses, vs day before');
+    await tip('[data-tip=inc]', ['Avas Ride', '150.00', '83%', 'Nala Taxi', '50.00'], 'income bubble splits by ride app and compares');
+    await tip('[data-tip=exp]', ['Fuel', '40.00', 'Share of income', '22%', '100%'], 'expenses bubble: categories, share of income, change');
+    await tip('[data-tip=trips]', ['Trips', 'Avg fare', '45.00', 'Trips per hour', '1.0', 'Busiest hour', '▲ 2', '(2)'], '[shot] trips bubble: avg fare, trips/hour, busiest hour, vs before');
+    await tip('[data-tip=avg]', ['Highest fare', '100.00', 'Lowest fare', '25.00', '▼'], 'avg per trip bubble: highest, lowest, vs before');
+    await tip('[data-tip=margin]', ['Profit margin', '78%', 'of every MVR 100', 'pts'], 'profit margin bubble explains in plain words');
+    await tip('[data-tip=routes]', ['Top routes', 'Malé × Malé', '3×', 'Malé × T 1', 'avg 100.00'], 'top route bubble lists routes with avg fare');
+    await tip('#bento [data-tip=hours]', ['Time online', '4h 00m', 'Income per hour', '45.00', 'Shifts', '1'], 'per hour bubble: time online, per-hour income and trips');
+    await tip('.appRow[data-arg=avas]', ['Avas Ride', '150.00', 'Trips', '75%', 'Top routeMalé × Malé', 'vs the day before'], '[shot] ride app row bubble');
+    await tip('.routeRow[data-arg=r4]', ['Malé × T 1', '1 trip', 'Avg fare', '100.00', 'Mostly on', 'Avas Ride', '1 trip the day before'], 'route row bubble');
+    await tip('.legend [data-arg=fuel]', ['Fuel', 'Times', 'Avg each', '40.00', '+100%'], 'expense row bubble');
+    // week view still works
+    await page.click('#periodSeg [data-p=week]');
+    await tip('.big[data-tip=net]', ['Net profit', 'Per driving day', 'vs last week'], 'week view: per driving day and vs last week');
     await ctx.close(); }
 
   // dark theme screenshot of gate

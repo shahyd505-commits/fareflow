@@ -268,7 +268,7 @@ function renderHome() {
 
   // bento tiles
   const rt = {};
-  inc.forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0]; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
+  inc.forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0, routeName(e.route) ? e.route : '']; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
   const rr = Object.entries(rt).sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]);
   let best = ['–', 'no fares yet'];
   if (period === 'day') {
@@ -279,12 +279,12 @@ function renderHome() {
     const top = Object.entries(dn).sort((a, b) => b[1] - a[1])[0];
     if (top) best = [fmt(top[1]), 'best day · ' + nice(parse(top[0]))];
   }
-  const tile = (c, ic, v, l) => `<div class="tile ${c}"><span class="ti">${ICONS[ic]}</span><b>${v}</b><small>${l}</small></div>`;
+  const tile = (c, ic, v, l, tip) => `<div class="tile ${c}" data-tip="${tip}" role="button" tabindex="0"><span class="ti">${ICONS[ic]}</span><b>${v}</b><small>${l}</small></div>`;
   $('#bento').innerHTML =
-    tile('c1', 'trip', trips ? fmt(I / trips) : '–', 'avg per trip') +
-    tile('c2', 'margin', I ? Math.round(N / I * 100) + '%' : '–', 'profit margin') +
-    tile('c3', 'route', rr.length ? esc(rr[0][0]) : '–', rr.length ? `top route · ${rr[0][1][0]} trip${rr[0][1][0] > 1 ? 's' : ''}` : 'top route') +
-    (hrs >= 0.1 ? tile('c4', 'clock', fmt(I / hrs), `per hour · ${dur(ms)} online`) : tile('c4', 'star', best[0], esc(best[1])));
+    tile('c1', 'trip', trips ? fmt(I / trips) : '–', 'avg per trip', 'avg') +
+    tile('c2', 'margin', I ? Math.round(N / I * 100) + '%' : '–', 'profit margin', 'margin') +
+    tile('c3', 'route', rr.length ? esc(rr[0][0]) : '–', rr.length ? `top route · ${rr[0][1][0]} trip${rr[0][1][0] > 1 ? 's' : ''}` : 'top route', 'routes') +
+    (hrs >= 0.1 ? tile('c4', 'clock', fmt(I / hrs), `per hour · ${dur(ms)} online`, 'hours') : tile('c4', 'star', best[0], esc(best[1]), 'best'));
 
   // per app: income and trips only (expenses are not split by app)
   const ids = [...new Set([...S.apps.map(a => a.id), ...inc.map(e => e.app).filter(Boolean)])];
@@ -294,13 +294,13 @@ function renderHome() {
     return { id, ai, tr, color: appById(id)?.color || '#888' };
   }).filter(x => x.ai || appById(x.id)).sort((a, b) => b.ai - a.ai);
   const split = I ? `<div class="split">${rows.filter(x => x.ai).map(x => `<i style="width:${(x.ai / I * 100).toFixed(1)}%;background:${x.color}"></i>`).join('')}</div>` : '';
-  $('#perApp').innerHTML = split + rows.map(x => `<div class="appRow"><span class="av" style="background:${x.color}">${esc(appName(x.id).charAt(0).toUpperCase())}</span>
+  $('#perApp').innerHTML = split + rows.map(x => `<div class="appRow" data-tip="app" data-arg="${esc(x.id)}" role="button" tabindex="0"><span class="av" style="background:${x.color}">${esc(appName(x.id).charAt(0).toUpperCase())}</span>
     <span class="mid"><b>${esc(appName(x.id))}</b><small>${x.tr} trip${x.tr === 1 ? '' : 's'} · ${x.tr ? 'avg ' + fmt(x.ai / x.tr) : 'no trips'}</small></span>
     <span class="r"><b class="pos">${fmt(x.ai)}</b><small>${I ? Math.round(x.ai / I * 100) + '%' : '–'} of income</small></span></div>`).join('');
 
   // per route
   const topTrips = rr[0]?.[1][0] || 1;
-  $('#perRoute').innerHTML = rr.length ? rr.slice(0, 6).map(([n, [c, v]]) => `<div class="routeRow"><div class="t"><span>${esc(n)}</span><span><span class="muted">${c} trip${c > 1 ? 's' : ''} · </span><b>${fmt(v)}</b></span></div>
+  $('#perRoute').innerHTML = rr.length ? rr.slice(0, 6).map(([n, [c, v, rid]]) => `<div class="routeRow" data-tip="route" data-arg="${esc(rid)}" role="button" tabindex="0"><div class="t"><span>${esc(n)}</span><span><span class="muted">${c} trip${c > 1 ? 's' : ''} · </span><b>${fmt(v)}</b></span></div>
     <div class="bar"><i style="width:${(c / topTrips * 100).toFixed(1)}%"></i></div></div>`).join('') : '<div class="emptyMini">No trips in this period.</div>';
 
   // per category donut
@@ -316,7 +316,7 @@ function renderHome() {
     }).join('');
     $('#perCat').innerHTML = `<div class="donutWrap"><div class="donut"><svg viewBox="0 0 104 104"><circle cx="52" cy="52" r="40" stroke="var(--seg)" stroke-width="13"/>${arcs}</svg>
       <span class="t"><b>${short(E)}</b><small>spent</small></span></div>
-      <div class="legend">${cr.map(([c, v], i) => `<div><i class="dot" style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i><span>${esc(catName(c))}</span><b>${fmt(v)}</b><em>${Math.round(v / E * 100)}%</em></div>`).join('')}</div></div>`;
+      <div class="legend">${cr.map(([c, v], i) => `<div data-tip="cat" data-arg="${esc(c)}" role="button" tabindex="0"><i class="dot" style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i><span>${esc(catName(c))}</span><b>${fmt(v)}</b><em>${Math.round(v / E * 100)}%</em></div>`).join('')}</div></div>`;
   } else $('#perCat').innerHTML = '<div class="emptyMini">No expenses in this period.</div>';
 
   const recent = [...list].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).slice(0, 8);
@@ -384,6 +384,122 @@ function dayBubble(col) {
   openPop(col, `<div class="pDay"><small>${label}</small><b>MVR ${fmt(I)}</b><span>${n} trip${n === 1 ? '' : 's'}${X ? ` · ${fmt(X)} spent` : ''}</span></div>`);
   col.classList.add('tap');
 }
+
+// ---------- dashboard bubbles: tap any number for the story behind it ----------
+// Everything compares the selected period with the one before it.
+function stats(lo, hi) {
+  const list = inRange(lo, hi), inc = list.filter(e => e.type === 'income'), exp = list.filter(e => e.type === 'expense');
+  const I = sumOf(inc), E = sumOf(exp), trips = inc.reduce((t, e) => t + tripsOf(e), 0);
+  const ms = shiftsOn(lo, hi).reduce((t, x) => t + shiftMs(x), 0);
+  const days = new Set(inc.map(e => e.date)).size;
+  return { list, inc, exp, I, E, N: I - E, trips, hrs: ms / 3600000, ms, shifts: shiftsOn(lo, hi).length, days };
+}
+function periodStats() {
+  const r = range(), pr = prevRange(r);
+  return { cur: stats(iso(r[0]), iso(r[1])), prev: stats(iso(pr[0]), iso(pr[1])),
+    prevL: { day: 'the day before', week: 'last week', month: 'last month' }[period] };
+}
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const kv = (k, v, cls = '') => `<div class="kv"><span>${k}</span><b class="${cls}">${v}</b></div>`;
+function cmp(a, b, prevL, unit = '') {
+  if (!b && !a) return '';
+  if (!b) return `<p class="pFoot">Nothing to compare with ${prevL}.</p>`;
+  const d = a - b, p = Math.round(d / Math.abs(b) * 100);
+  if (Math.abs(d) < 0.005) return `<p class="pFoot">Same as ${prevL}.</p>`;
+  return `<p class="pFoot"><b class="${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '▲' : '▼'} ${unit}${fmt(Math.abs(d))}</b> (${d > 0 ? '+' : ''}${p}%) vs ${prevL}</p>`;
+}
+const head = (t, v) => `<div class="pHead"><b>${t}</b>${v ? `<span>${v}</span>` : ''}</div>`;
+function sumBy(list, key) { const m = {}; list.forEach(e => { const k = e[key] || ''; m[k] = m[k] || { v: 0, n: 0 }; m[k].v += e.amount; m[k].n += e.type === 'income' ? tripsOf(e) : 1; }); return Object.entries(m).sort((a, b) => b[1].v - a[1].v); }
+function busiestHour(inc) {
+  if (inc.length < 3) return null;
+  const h = {}; inc.forEach(e => { if (e.ts > 1e12) { const x = new Date(e.ts).getHours(); h[x] = (h[x] || 0) + 1; } });
+  const top = Object.entries(h).sort((a, b) => b[1] - a[1])[0]; if (!top) return null;
+  const f = x => { const d = new Date(); d.setHours(x, 0, 0, 0); return d.toLocaleTimeString([], { hour: 'numeric' }); };
+  return `${f(+top[0])}–${f((+top[0] + 1) % 24)}`;
+}
+const TIPS = {
+  net() {
+    const { cur: c, prev: p, prevL } = periodStats();
+    return head('Net profit', 'MVR ' + fmt(c.N)) + kv('Income', '+' + fmt(c.I), 'pos') + kv('Expenses', '−' + fmt(c.E), 'neg')
+      + (period !== 'day' && c.days ? kv('Per driving day', fmt(c.N / c.days)) : '') + cmp(c.N, p.N, prevL);
+  },
+  inc() {
+    const { cur: c, prev: p, prevL } = periodStats();
+    const apps = sumBy(c.inc, 'app').slice(0, 3).map(([id, x]) => kv(esc(appName(id)), `${fmt(x.v)} <em>${pct(x.v, c.I)}%</em>`)).join('');
+    return head('Income', 'MVR ' + fmt(c.I)) + (apps || kv('No fares yet', '')) + (period !== 'day' && c.days ? kv('Per driving day', fmt(c.I / c.days)) : '') + cmp(c.I, p.I, prevL);
+  },
+  exp() {
+    const { cur: c, prev: p, prevL } = periodStats();
+    const cats = sumBy(c.exp, 'cat').slice(0, 3).map(([id, x]) => kv(esc(catName(id)), `${fmt(x.v)} <em>${pct(x.v, c.E)}%</em>`)).join('');
+    return head('Expenses', 'MVR ' + fmt(c.E)) + (cats || kv('No expenses', '')) + (c.I ? kv('Share of income', pct(c.E, c.I) + '%') : '') + cmp(c.E, p.E, prevL);
+  },
+  trips() {
+    const { cur: c, prev: p, prevL } = periodStats(), bh = busiestHour(c.inc);
+    return head('Trips', c.trips) + kv('Avg fare', c.trips ? fmt(c.I / c.trips) : '–') + (c.hrs >= 0.1 ? kv('Trips per hour', (c.trips / c.hrs).toFixed(1)) : '')
+      + (bh ? kv('Busiest hour', bh) : '') + (p.trips || c.trips ? `<p class="pFoot">${c.trips - p.trips === 0 ? 'Same as' : `<b class="${c.trips > p.trips ? 'pos' : 'neg'}">${c.trips > p.trips ? '▲' : '▼'} ${Math.abs(c.trips - p.trips)}</b> vs`} ${prevL} (${p.trips})</p>` : '');
+  },
+  avg() {
+    const { cur: c, prev: p, prevL } = periodStats(), f = c.inc.map(e => e.amount / tripsOf(e));
+    return head('Avg per trip', c.trips ? 'MVR ' + fmt(c.I / c.trips) : '–') + (f.length ? kv('Highest fare', fmt(Math.max(...f)), 'pos') + kv('Lowest fare', fmt(Math.min(...f))) : kv('No fares yet', ''))
+      + (c.trips && p.trips ? cmp(c.I / c.trips, p.I / p.trips, prevL) : '');
+  },
+  margin() {
+    const { cur: c, prev: p, prevL } = periodStats(), m = pct(c.N, c.I), pm = pct(p.N, p.I);
+    return head('Profit margin', c.I ? m + '%' : '–') + (c.I ? `<p class="pTxt">You keep <b>MVR ${fmt(c.N / c.I * 100)}</b> of every MVR 100 you earn.</p>` : '<p class="pTxt">No income yet in this period.</p>')
+      + (c.I && p.I ? `<p class="pFoot"><b class="${m >= pm ? 'pos' : 'neg'}">${m >= pm ? '▲' : '▼'} ${Math.abs(m - pm)} pts</b> vs ${prevL} (${pm}%)</p>` : '');
+  },
+  routes() {
+    const { cur: c } = periodStats();
+    const rs = sumBy(c.inc, 'route').sort((x, y) => y[1].n - x[1].n || y[1].v - x[1].v).slice(0, 4).map(([id, x]) => kv(esc(routeName(id) || 'No route'), `${x.n}× <em>avg ${fmt(x.v / x.n)}</em>`)).join('');
+    return head('Top routes', c.trips + ' trips') + (rs || kv('No trips yet', ''));
+  },
+  hours() {
+    const { cur: c, prev: p, prevL } = periodStats();
+    return head('Time online', dur(c.ms)) + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.I / c.hrs) : '–', 'pos') + kv('Trips per hour', c.hrs >= 0.1 ? (c.trips / c.hrs).toFixed(1) : '–')
+      + kv('Shifts', c.shifts) + (c.hrs >= 0.1 && p.hrs >= 0.1 ? cmp(c.I / c.hrs, p.I / p.hrs, prevL) : '');
+  },
+  best() {
+    const r = range();
+    if (period === 'day') {
+      const days = [...Array(7)].map((_, i) => iso(addDays(r[0], -i))), nets = days.map(k => netOf(inRange(k, k))), driven = nets.filter((_, i) => inRange(days[i], days[i]).length).length;
+      const bi = nets.indexOf(Math.max(...nets));
+      return head('Last 7 days', 'MVR ' + fmt(nets.reduce((a, b) => a + b, 0))) + kv('Days driven', driven) + (driven ? kv('Avg per driving day', fmt(nets.reduce((a, b) => a + b, 0) / driven)) + kv('Best day', `${nice(parse(days[bi]))} <em>${fmt(nets[bi])}</em>`) : '');
+    }
+    const { cur: c } = periodStats(), dn = {};
+    c.list.forEach(e => dn[e.date] = (dn[e.date] || 0) + (e.type === 'income' ? e.amount : -e.amount));
+    const top = Object.entries(dn).sort((a, b) => b[1] - a[1]);
+    return head('Best days', '') + (top.slice(0, 3).map(([k, v]) => kv(nice(parse(k)), fmt(v))).join('') || kv('No days yet', '')) + (c.days ? kv('Days driven', c.days) : '');
+  },
+  app(id) {
+    const { cur: c, prev: p, prevL } = periodStats();
+    const a = c.inc.filter(e => e.app === id), pa = p.inc.filter(e => e.app === id), I = sumOf(a), n = a.reduce((t, e) => t + tripsOf(e), 0);
+    const tr = sumBy(a, 'route').sort((x, y) => y[1].n - x[1].n)[0]; // most trips
+    return head(esc(appName(id)), 'MVR ' + fmt(I)) + kv('Trips', `${n} <em>${pct(n, c.trips)}% of all</em>`)
+      + kv('Avg fare', n ? `${fmt(I / n)} <em>${c.trips ? (I / n >= c.I / c.trips ? 'above' : 'below') + ' your avg' : ''}</em>` : '–')
+      + (tr && n ? kv('Top route', esc(routeName(tr[0]) || 'No route')) : '') + cmp(I, sumOf(pa), prevL);
+  },
+  route(id) {
+    const { cur: c, prev: p, prevL } = periodStats();
+    const a = c.inc.filter(e => (e.route || '') === id), I = sumOf(a), n = a.reduce((t, e) => t + tripsOf(e), 0);
+    const ap = sumBy(a, 'app')[0], pn = p.inc.filter(e => (e.route || '') === id).reduce((t, e) => t + tripsOf(e), 0);
+    return head(esc(routeName(id) || 'No route chosen'), n + ' trip' + (n === 1 ? '' : 's')) + kv('Income', fmt(I)) + kv('Avg fare', n ? fmt(I / n) : '–')
+      + kv('Share of trips', pct(n, c.trips) + '%') + (ap ? kv('Mostly on', esc(appName(ap[0]))) : '')
+      + (n || pn ? `<p class="pFoot">${pn} trip${pn === 1 ? '' : 's'} ${prevL}</p>` : '');
+  },
+  cat(id) {
+    const { cur: c, prev: p, prevL } = periodStats();
+    const a = c.exp.filter(e => e.cat === id), v = sumOf(a);
+    return head(esc(catName(id)), 'MVR ' + fmt(v)) + kv('Times', a.length) + kv('Avg each', a.length ? fmt(v / a.length) : '–')
+      + kv('Share of expenses', pct(v, c.E) + '%') + cmp(v, sumOf(p.exp.filter(e => e.cat === id)), prevL);
+  },
+};
+$('#view-home').addEventListener('click', ev => {
+  const el = ev.target.closest('[data-tip]'); if (!el) return;
+  const f = TIPS[el.dataset.tip]; if (f) openPop(el, f(el.dataset.arg ?? ''));
+});
+$('#view-home').addEventListener('keydown', ev => {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[data-tip]')) { ev.preventDefault(); ev.target.click(); }
+});
 
 // ---------- list rendering ----------
 function itemHtml(e) {
