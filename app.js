@@ -32,6 +32,7 @@ const defaults = () => ({
   routes: ROUTES.map((n, i) => ({ id: 'r' + (i + 1), name: n })),
   weekStart: 0,
   theme: 'lagoon',
+  goals: { day: 0, week: 0, month: 0 },
   lastBackup: null,
 });
 
@@ -70,7 +71,7 @@ function toast(msg) {
 function applyTheme() {
   const t = THEMES.find(x => x.id === S.theme) || THEMES[0];
   document.documentElement.dataset.theme = t.id;
-  document.querySelector('meta[name=theme-color]').content = t.c[0];
+  document.querySelector('meta[name=theme-color]').content = t.c[2];
 }
 applyTheme();
 
@@ -78,7 +79,13 @@ applyTheme();
 function show(v) {
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  $('#topSub').textContent = { home: 'Ride earnings', add: $('#editId').value ? 'Edit entry' : 'New entry', history: 'All entries', settings: 'Settings', calendar: 'Calendar' }[v];
+  const h = new Date().getHours();
+  const hello = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const [sub, title] = {
+    home: [hello, 'FareFlow'], add: ['Log a fare or cost', $('#editId').value ? 'Edit entry' : 'New entry'],
+    history: ['Every fare and cost', 'History'], settings: ['Make it yours', 'Settings'], calendar: ['Daily totals', 'Calendar'],
+  }[v];
+  $('#topSub').textContent = sub; $('#topTitle').textContent = title;
   if (v === 'home') renderHome();
   if (v === 'history') renderHistory();
   if (v === 'calendar') renderCalendar();
@@ -118,47 +125,132 @@ $('#prevP').onclick = () => shift(-1);
 $('#nextP').onclick = () => shift(1);
 
 // ---------- summary ----------
+const sumOf = a => a.reduce((t, e) => t + e.amount, 0);
+const inRange = (lo, hi) => S.entries.filter(e => e.date >= lo && e.date <= hi);
+const netOf = list => list.reduce((t, e) => t + (e.type === 'income' ? e.amount : -e.amount), 0);
+const CAT_COLORS = ['#e4572e', '#f2a541', '#7b6cf6', '#2bb3a3', '#e05297', '#4f8fe8', '#9aa53b'];
+const svgI = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const ICONS = {
+  trip: svgI('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  margin: svgI('<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>'),
+  route: svgI('<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/>'),
+  star: svgI('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'),
+};
+
+function prevRange([s, e]) {
+  if (period === 'day') { const p = addDays(s, -1); return [p, p]; }
+  if (period === 'week') return [addDays(s, -7), addDays(e, -7)];
+  return [new Date(s.getFullYear(), s.getMonth() - 1, 1), new Date(s.getFullYear(), s.getMonth(), 0)];
+}
+function chartDays([s, e]) {
+  const out = [];
+  if (period === 'day') for (let i = 6; i >= 0; i--) out.push(addDays(s, -i));
+  else for (let d = new Date(s); d <= e; d = addDays(d, 1)) out.push(new Date(d));
+  return out;
+}
+
 function renderHome() {
   const r = range(), lo = iso(r[0]), hi = iso(r[1]);
   $('#periodLabel').textContent = periodLabel(r);
-  const list = S.entries.filter(e => e.date >= lo && e.date <= hi);
+  const list = inRange(lo, hi);
   const inc = list.filter(e => e.type === 'income'), exp = list.filter(e => e.type === 'expense');
-  const sum = a => a.reduce((t, e) => t + e.amount, 0);
-  const I = sum(inc), E = sum(exp);
-  $('#netTotal').textContent = mvr(I - E);
+  const I = sumOf(inc), E = sumOf(exp), N = I - E;
+  const trips = inc.reduce((t, e) => t + tripsOf(e), 0);
+  $('#netTotal').textContent = (N < 0 ? '−' : '') + fmt(Math.abs(N));
   $('#incTotal').textContent = fmt(I);
   $('#expTotal').textContent = fmt(E);
-  $('#tripTotal').textContent = inc.reduce((t, e) => t + tripsOf(e), 0);
+  $('#tripTotal').textContent = trips;
+
+  // change vs the previous period
+  const pr = prevRange(r), pN = netOf(inRange(iso(pr[0]), iso(pr[1])));
+  const d = N - pN, vs = { day: 'vs day before', week: 'vs last week', month: 'vs last month' }[period];
+  $('#netDelta').className = 'delta ' + (d >= 0 ? 'up' : 'down');
+  $('#netDelta').innerHTML = list.length || pN ? `<b>${d >= 0 ? '▲' : '▼'} ${fmt(Math.abs(d))}</b> ${vs}` : '';
+
+  // goal ring
+  const goal = +(S.goals?.[period]) || 0, ring = $('#goalRing');
+  if (goal > 0) {
+    const p = Math.min(I / goal, 1), C = 2 * Math.PI * 32;
+    ring.className = 'ring';
+    ring.innerHTML = `<svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="32" stroke="rgba(255,255,255,.15)" stroke-width="7"/>
+      ${p > 0 ? '' : '<!--'}<circle cx="38" cy="38" r="32" stroke="var(--brand2)" stroke-width="7" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}"/>${p > 0 ? '' : '-->'}</svg>
+      <span class="t"><b>${Math.round(I / goal * 100)}%</b><small>of goal</small></span>`;
+    ring.setAttribute('aria-label', `${Math.round(I / goal * 100)}% of ${fmt(goal)} income goal`);
+  } else { ring.className = 'ring unset'; ring.textContent = '+ Set goal'; }
+
+  // daily income chart
+  const days = chartDays(r), t = today();
+  const byDay = {};
+  S.entries.forEach(e => { if (e.type === 'income') byDay[e.date] = (byDay[e.date] || 0) + e.amount; });
+  const vals = days.map(x => byDay[iso(x)] || 0), max = Math.max(...vals, 1);
+  const many = days.length > 7;
+  $('#chart').innerHTML = days.map((x, i) => {
+    const k = iso(x), lab = many ? (x.getDate() === 1 || x.getDate() % 7 === 1 ? x.getDate() : '') : DAYS[x.getDay()].charAt(0);
+    const cls = k === t ? 'cur' : k > t ? 'fut' : (period === 'day' && k === lo ? 'sel' : '');
+    return `<div class="col ${cls}" title="${nice(x)}: ${fmt(vals[i])}"><i class="b" style="height:${Math.max(vals[i] / max * 100, 4).toFixed(1)}%"></i><span class="x">${lab}</span></div>`;
+  }).join('') + (max > 1 ? `<span class="peak">${short(max)}</span>` : '');
+
+  // bento tiles
+  const rt = {};
+  inc.forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0]; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
+  const rr = Object.entries(rt).sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]);
+  let best = ['–', 'no fares yet'];
+  if (period === 'day') {
+    const wk = inRange(iso(addDays(r[0], -6)), lo); const wn = netOf(wk);
+    best = [(wn < 0 ? '−' : '') + fmt(Math.abs(wn)), 'net, last 7 days'];
+  } else {
+    const dn = {}; list.forEach(e => dn[e.date] = (dn[e.date] || 0) + (e.type === 'income' ? e.amount : -e.amount));
+    const top = Object.entries(dn).sort((a, b) => b[1] - a[1])[0];
+    if (top) best = [fmt(top[1]), 'best day · ' + nice(parse(top[0]))];
+  }
+  const tile = (c, ic, v, l) => `<div class="tile ${c}"><span class="ti">${ICONS[ic]}</span><b>${v}</b><small>${l}</small></div>`;
+  $('#bento').innerHTML =
+    tile('c1', 'trip', trips ? fmt(I / trips) : '–', 'avg per trip') +
+    tile('c2', 'margin', I ? Math.round(N / I * 100) + '%' : '–', 'profit margin') +
+    tile('c3', 'route', rr.length ? esc(rr[0][0]) : '–', rr.length ? `top route · ${rr[0][1][0]} trip${rr[0][1][0] > 1 ? 's' : ''}` : 'top route') +
+    tile('c4', 'star', best[0], esc(best[1]));
 
   // per app: income and trips only (expenses are not split by app)
   const ids = [...new Set([...S.apps.map(a => a.id), ...inc.map(e => e.app).filter(Boolean)])];
-  const html = ids.map(id => {
-    const ai = sum(inc.filter(e => e.app === id));
-    const trips = inc.filter(e => e.app === id).reduce((t, e) => t + tripsOf(e), 0);
-    const color = appById(id)?.color || '#888';
-    return `<div class="card appCard"><div class="head"><span><i class="dot" style="background:${color}"></i>${esc(appName(id))}</span>
-      <span class="pos">${mvr(ai)}</span></div>
-      <div class="nums"><div><div class="lbl">Trips</div>${trips}</div>
-      <div><div class="lbl">Avg per trip</div>${trips ? fmt(ai / trips) : '–'}</div>
-      <div><div class="lbl">Share of income</div>${I ? Math.round(ai / I * 100) + '%' : '–'}</div></div></div>`;
-  }).join('');
-  $('#perApp').innerHTML = html;
+  const rows = ids.map(id => {
+    const ai = sumOf(inc.filter(e => e.app === id));
+    const tr = inc.filter(e => e.app === id).reduce((t, e) => t + tripsOf(e), 0);
+    return { id, ai, tr, color: appById(id)?.color || '#888' };
+  }).filter(x => x.ai || appById(x.id)).sort((a, b) => b.ai - a.ai);
+  const split = I ? `<div class="split">${rows.filter(x => x.ai).map(x => `<i style="width:${(x.ai / I * 100).toFixed(1)}%;background:${x.color}"></i>`).join('')}</div>` : '';
+  $('#perApp').innerHTML = split + rows.map(x => `<div class="appRow"><span class="av" style="background:${x.color}">${esc(appName(x.id).charAt(0).toUpperCase())}</span>
+    <span class="mid"><b>${esc(appName(x.id))}</b><small>${x.tr} trip${x.tr === 1 ? '' : 's'} · ${x.tr ? 'avg ' + fmt(x.ai / x.tr) : 'no trips'}</small></span>
+    <span class="r"><b class="pos">${fmt(x.ai)}</b><small>${I ? Math.round(x.ai / I * 100) + '%' : '–'} of income</small></span></div>`).join('');
 
   // per route
-  const rt = {};
-  inc.forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0]; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
-  const rr = Object.entries(rt).sort((a, b) => b[1][0] - a[1][0]);
-  $('#perRoute').innerHTML = rr.length ? rr.map(([n, [c, v]]) => `<div class="routeRow"><span>${esc(n)}</span><span><span class="muted">${c} trip${c > 1 ? 's' : ''} · </span><b class="pos">${fmt(v)}</b></span></div>`).join('') : '<div class="muted">No trips in this period.</div>';
+  const topTrips = rr[0]?.[1][0] || 1;
+  $('#perRoute').innerHTML = rr.length ? rr.slice(0, 6).map(([n, [c, v]]) => `<div class="routeRow"><div class="t"><span>${esc(n)}</span><span><span class="muted">${c} trip${c > 1 ? 's' : ''} · </span><b>${fmt(v)}</b></span></div>
+    <div class="bar"><i style="width:${(c / topTrips * 100).toFixed(1)}%"></i></div></div>`).join('') : '<div class="emptyMini">No trips in this period.</div>';
 
-  // per category
+  // per category donut
   const cats = {};
   exp.forEach(e => cats[e.cat] = (cats[e.cat] || 0) + e.amount);
-  const rows = Object.entries(cats).sort((a, b) => b[1] - a[1]);
-  $('#perCat').innerHTML = rows.length ? rows.map(([c, v]) => `<div class="catRow"><div class="t"><span>${esc(catName(c))}</span><b>${fmt(v)}</b></div>
-    <div class="bar"><i style="width:${(v / E * 100).toFixed(1)}%"></i></div></div>`).join('') : '<div class="muted">No expenses in this period.</div>';
+  const cr = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+  if (cr.length) {
+    const C = 2 * Math.PI * 40; let off = 0;
+    const arcs = cr.map(([c, v], i) => {
+      const len = v / E * C, gap = cr.length > 1 ? Math.min(2, len / 2) : 0;
+      const a = `<circle cx="52" cy="52" r="40" stroke="${CAT_COLORS[i % CAT_COLORS.length]}" stroke-width="13" stroke-dasharray="${(len - gap).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+      off += len; return a;
+    }).join('');
+    $('#perCat').innerHTML = `<div class="donutWrap"><div class="donut"><svg viewBox="0 0 104 104"><circle cx="52" cy="52" r="40" stroke="var(--seg)" stroke-width="13"/>${arcs}</svg>
+      <span class="t"><b>${short(E)}</b><small>spent</small></span></div>
+      <div class="legend">${cr.map(([c, v], i) => `<div><i class="dot" style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i><span>${esc(catName(c))}</span><b>${fmt(v)}</b><em>${Math.round(v / E * 100)}%</em></div>`).join('')}</div></div>`;
+  } else $('#perCat').innerHTML = '<div class="emptyMini">No expenses in this period.</div>';
 
-  $('#periodList').innerHTML = list.length ? listHtml(list, period !== 'day') : '<div class="empty">Nothing logged yet.<br>Tap <b>Add</b> to record a fare or an expense.</div>';
+  const recent = [...list].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).slice(0, 8);
+  $('#periodList').innerHTML = list.length ? listHtml(recent, period !== 'day') : '<div class="empty">Nothing logged yet.<br>Tap <b>+</b> to record a fare or an expense.</div>';
 }
+$('#seeAll').onclick = () => show('history');
+$('#goalRing').onclick = () => {
+  show('settings');
+  setTimeout(() => $('.goals')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+};
 
 // ---------- list rendering ----------
 function itemHtml(e) {
@@ -312,7 +404,8 @@ function renderSettings() {
     if (used('route', b.dataset.route) && !confirm('Some trips use this route. Remove it anyway? Those trips will show without a route.')) return;
     S.routes = S.routes.filter(r => r.id !== b.dataset.route); save(); renderSettings();
   });
-  $('#themePick').innerHTML = THEMES.map(t => `<button data-theme-id="${t.id}" class="${t.id === (S.theme || 'lagoon') ? 'on' : ''}"><div class="sw">${t.c.map(c => `<i style="background:${c}"></i>`).join('')}</div>${t.name}</button>`).join('');
+  $('#themePick').innerHTML = THEMES.map(t => `<button data-theme-id="${t.id}" class="${t.id === (S.theme || 'lagoon') ? 'on' : ''}"><div class="sw" style="background:linear-gradient(135deg,${t.c[0]} 0 55%,${t.c[1]} 55% 75%,${t.c[2]} 75%)"></div>${t.name}</button>`).join('');
+  $$('.goals input').forEach(i => i.value = S.goals?.[i.dataset.goal] || '');
   $$('#themePick button').forEach(b => b.onclick = () => { S.theme = b.dataset.themeId; save(); applyTheme(); renderSettings(); });
   $$('#weekSeg button').forEach(b => b.classList.toggle('on', +b.dataset.w === S.weekStart));
   $('#lastBackup').textContent = S.lastBackup ? `Last backup: ${new Date(S.lastBackup).toLocaleString()}` : 'No backup saved yet.';
@@ -329,6 +422,10 @@ $('#addCatForm').onsubmit = ev => {
   ev.preventDefault(); const n = $('#newCat').value.trim(); if (!n) return;
   S.cats.push({ id: uid(), name: n }); $('#newCat').value = ''; save(); renderSettings(); toast('Type added');
 };
+$$('.goals input').forEach(i => i.onchange = () => {
+  S.goals = Object.assign({ day: 0, week: 0, month: 0 }, S.goals);
+  S.goals[i.dataset.goal] = Math.max(0, Math.round(parseFloat(i.value) || 0)); save(); toast('Goal saved');
+});
 $$('#weekSeg button').forEach(b => b.onclick = () => { S.weekStart = +b.dataset.w; save(); renderSettings(); });
 
 // ---------- backup ----------
@@ -356,7 +453,7 @@ $('#importFile').onchange = ev => {
     const d = JSON.parse(t);
     if (!Array.isArray(d.entries) || !Array.isArray(d.apps) || !Array.isArray(d.cats)) throw new Error('bad');
     if (!confirm(`Restore ${d.entries.length} entries from this backup? This replaces what is on this phone now.`)) return;
-    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
+    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
     save(); applyTheme(); renderSettings(); toast('Backup restored');
   }).catch(() => toast('That file is not a FareFlow backup')).finally(() => ev.target.value = '');
 };
