@@ -1,10 +1,13 @@
 # FareFlow
 
-A small offline phone app (PWA) for tracking income and expenses from ride-hailing driving (Avas ride, Nala Taxi) in MVR.
+A phone app (PWA) for ride-hailing drivers (Avas ride, Nala Taxi) to track income and expenses in MVR.
 
-- Log fares per ride app, with optional trip count
-- Log expenses by type (fuel, maintenance, app subscription, car cleaning, or your own), tagged to one app or shared
-- Daily / weekly / monthly net profit, per app and per expense type
-- Data stays on the phone (localStorage); backup/restore JSON and CSV export in Settings
+- Drivers register with name, mobile number, password and vehicle details (number, make/model, colour, photo)
+- Log fares per ride app and route, and expenses by type; Online/Offline shifts that can run past midnight
+- Daily / weekly / monthly net profit, goals, calendar, per app, route and expense type
+- Works offline; each driver's data syncs to their account and to any phone they sign in on
+- Admin view in Settings lists all registered drivers (search, CSV, photos, password reset)
+
+Accounts use Supabase; see [SETUP.md](SETUP.md). Without Supabase keys in `config.js` the app runs phone-only.
 
 Open the GitHub Pages link on your phone, then "Add to Home Screen" to install.

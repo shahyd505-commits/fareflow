@@ -1,4 +1,4 @@
-/* FareFlow — offline ride earnings tracker. All data lives in localStorage on the device. */
+/* FareFlow — ride earnings tracker. Works offline from localStorage; cloud.js syncs it to the driver's account. */
 (() => {
 'use strict';
 
@@ -41,7 +41,8 @@ const defaults = () => ({
 let S;
 try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); }
 catch { S = defaults(); }
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const persist = () => localStorage.setItem(KEY, JSON.stringify(S));
+const save = () => { persist(); window.FFCloud?.changed(); };
 
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
@@ -507,6 +508,23 @@ $('#importFile').onchange = ev => {
     S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, shifts: Array.isArray(d.shifts) ? d.shifts : [], online: d.online || null, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
     save(); applyTheme(); renderSettings(); toast('Backup restored');
   }).catch(() => toast('That file is not a FareFlow backup')).finally(() => ev.target.value = '');
+};
+
+// ---------- hooks for cloud.js (accounts + sync) ----------
+function refresh() {
+  drawShiftBtn();
+  const v = $('.view.active')?.id.replace('view-', '');
+  if (v === 'home') renderHome();
+  if (v === 'history') renderHistory();
+  if (v === 'calendar') renderCalendar();
+  if (v === 'settings') renderSettings();
+  if (v === 'add' && !$('#editId').value) drawForm();
+}
+window.FF = {
+  get S() { return S; },
+  // Replace all data (after sign-in or sign-out). Does not trigger a sync.
+  setState(next) { S = Object.assign(defaults(), next); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
+  persist, refresh, defaults, toast, esc, show, applyTheme,
 };
 
 // ---------- start ----------

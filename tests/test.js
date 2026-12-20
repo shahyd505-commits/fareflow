@@ -1,0 +1,170 @@
+// Browser test for accounts + sync against an in-memory fake of Supabase.
+// Run: node tests/test.js . /tmp/out   (needs Playwright with Chromium)
+const { chromium } = require('playwright');
+const fs = require('fs'), path = require('path'), http = require('http');
+const makeServer = require('./server.js');
+const ROOT = process.argv[2], OUT = process.argv[3];
+const FAKE = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const web = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
+  fs.readFile(path.join(ROOT, p), (e, b) => { if (e) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' }); res.end(b); });
+}).listen(8765);
+const URL_ = 'http://localhost:8765/';
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 1x1 red png scaled = a "photo"
+const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
+
+(async () => {
+  const browser = await chromium.launch();
+  const srv = makeServer();
+  async function device(configured = true, seed = null) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await ctx.exposeBinding('__db', (src, op, args) => srv.handle(op, args));
+    if (configured) {
+      await ctx.route('**/config.js*', r => r.fulfill({ contentType: 'text/javascript', body: "window.FAREFLOW_CONFIG={supabaseUrl:'https://fake.supabase.co',supabaseKey:'k'};" }));
+      await ctx.route('**/vendor/supabase-*.js', r => r.fulfill({ contentType: 'text/javascript', body: FAKE }));
+    }
+    if (seed) await ctx.addInitScript(s => { if (!localStorage.getItem('fareflow.v1')) localStorage.setItem('fareflow.v1', s); }, JSON.stringify(seed));
+    const page = await ctx.newPage();
+    page.on('pageerror', e => { console.log('PAGEERROR', e.message); fails++; });
+    page.on('dialog', d => d.accept()); page.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text()); });
+    await page.goto(URL_); await page.waitForTimeout(400);
+    return { ctx, page };
+  }
+  const shot = (p, n) => p.screenshot({ path: path.join(OUT, n + '.png') });
+  const entries = p => p.evaluate(() => FF.S.entries.length);
+  const live = uid => srv.db.records.filter(r => r.user_id === uid && !r.deleted);
+  async function addIncome(page, amt) {
+    await page.click('.tabs button[data-v=add]'); await page.fill('#amount', String(amt)); await page.click('#saveBtn'); await page.waitForTimeout(200);
+  }
+
+  // 1. phone-only mode is unchanged
+  { const { ctx, page } = await device(false);
+    ok(await page.isHidden('#gate').catch(() => true) && !(await page.$('#gate')), 'no sign-in screen without Supabase keys');
+    await addIncome(page, 75); ok(await entries(page) === 1, 'local entry saved in phone-only mode');
+    await page.click('.tabs button[data-v=settings]'); ok(await page.isHidden('#accountSect'), 'no account card in phone-only mode');
+    await ctx.close(); }
+
+  // 2. existing phone data + register
+  const seed = { entries: [
+    { id: 'old1', type: 'income', amount: 120, date: '2026-12-19', app: 'avas', ts: 1 },
+    { id: 'old2', type: 'expense', amount: 40, date: '2026-12-19', cat: 'fuel', ts: 2 } ] };
+  const A = await device(true, seed);
+  let p = A.page;
+  ok(await p.isVisible('#gate'), 'sign-in screen shows for a new phone');
+  ok((await p.textContent('#gateNote')).includes('2 saved entries'), 'gate tells the driver their existing entries will be kept');
+  await shot(p, 'gate-signin');
+  await p.click('#gateSeg button[data-m=register]');
+  await p.fill('#registerForm [name=full_name]', 'Shahyd Ahmed');
+  await p.fill('#registerForm [name=mobile]', '777 1234');
+  await p.fill('#registerForm [name=password]', 'secret12');
+  await p.fill('#registerForm [name=vehicle_number]', 'p-1234');
+  await p.fill('#registerForm [name=vehicle_model]', 'Toyota Axio');
+  await p.fill('#registerForm [name=vehicle_color]', 'White');
+  await p.setInputFiles('#registerForm [name=photo]', { name: 'car.png', mimeType: 'image/png', buffer: PNG });
+  await p.waitForTimeout(300);
+  await shot(p, 'gate-register');
+  await p.click('#registerForm button[type=submit]'); await p.waitForTimeout(800);
+  ok(await p.isHidden('#gate'), 'registered and signed in');
+  const uA = srv.db.users[0];
+  ok(uA.email === '9607771234@fareflow.internal', 'login uses the mobile number (+960 added)');
+  const prof = srv.db.profiles[0];
+  ok(prof.full_name === 'Shahyd Ahmed' && prof.mobile === '+9607771234' && prof.vehicle_number === 'P-1234' && prof.vehicle_model === 'Toyota Axio', 'driver details saved in the database');
+  ok(prof.vehicle_photo && srv.db.photos[prof.vehicle_photo], 'vehicle photo uploaded');
+  ok(live(uA.id).length === 2, 'existing phone entries uploaded to the account');
+  ok(srv.db.user_settings.length === 1, 'settings uploaded');
+  await addIncome(p, 55); await p.waitForTimeout(1800);
+  ok(live(uA.id).length === 3, 'new entry syncs automatically');
+  await p.click('.tabs button[data-v=settings]'); await p.click('#themePick button[data-theme-id=ocean]'); await p.waitForTimeout(1800);
+  ok(srv.db.user_settings[0].data.theme === 'ocean', 'theme change syncs');
+  await p.waitForTimeout(300);
+  ok((await p.textContent('#syncLine')).includes('All changes saved'), 'sync status says saved');
+  await shot(p, 'settings-account');
+
+  // 3. second phone, same driver
+  const B = await device(true);
+  let q = B.page;
+  await q.fill('#loginForm [name=mobile]', '+960 7771234'); await q.fill('#loginForm [name=password]', 'wrong');
+  await q.click('#loginForm button[type=submit]'); await q.waitForTimeout(300);
+  ok((await q.textContent('#loginForm .formErr')).includes('Wrong mobile number or password'), 'wrong password message');
+  await q.fill('#loginForm [name=password]', 'secret12'); await q.click('#loginForm button[type=submit]'); await q.waitForTimeout(800);
+  ok(await q.isHidden('#gate') && await entries(q) === 3, 'second phone signs in and gets all 3 entries');
+  ok(await q.evaluate(() => FF.S.theme) === 'ocean', 'second phone gets the theme');
+  ok(srv.db.user_settings[0].data.theme === 'ocean', 'new phone did not overwrite settings with defaults');
+  // delete on B, see it vanish on A
+  await q.click('.tabs button[data-v=history]'); await q.click('.item[data-id=old2]'); await q.click('#deleteBtn'); await q.waitForTimeout(1800);
+  ok(srv.db.records.find(r => r.id === 'old2').deleted === true, 'delete syncs as a deletion');
+  await p.evaluate(() => FFCloud.sync()); await p.waitForTimeout(200);
+  ok(await entries(p) === 2 && !(await p.evaluate(() => FF.S.entries.some(e => e.id === 'old2'))), 'deletion reaches the first phone');
+  // edit on A while B also edits a different entry
+  await p.evaluate(() => { FF.S.entries.find(e => e.id === 'old1').amount = 130; FF.persist(); FFCloud.changed(); });
+  await addIncome(q, 99); await p.waitForTimeout(1800);
+  await p.evaluate(() => FFCloud.sync()); await q.evaluate(() => FFCloud.sync()); await p.waitForTimeout(200);
+  const sumA = await p.evaluate(() => FF.S.entries.map(e => e.id + ':' + e.amount).sort().join()), sumB = await q.evaluate(() => FF.S.entries.map(e => e.id + ':' + e.amount).sort().join());
+  ok(sumA === sumB && sumA.includes('old1:130') && sumA.includes(':99'), 'both phones end up with the same data');
+
+  // 4. offline
+  srv.db.online = false; await p.context().setOffline(true);
+  await addIncome(p, 33); await p.waitForTimeout(1800);
+  await p.click('.tabs button[data-v=settings]');
+  ok((await p.textContent('#syncLine')).includes('waiting to upload'), 'offline: change kept and shown as waiting');
+  ok(await entries(p) === 4, 'offline entry saved on phone');
+  srv.db.online = true; await p.context().setOffline(false); await p.waitForTimeout(1000);
+  ok(live(uA.id).length === 4, 'offline entry uploads when back online');
+
+  // 5. shift (online/offline button) syncs
+  await p.click('#shiftBtn'); await p.waitForTimeout(1600);
+  ok(srv.db.user_settings[0].data.online?.id, 'active shift syncs');
+  await p.click('#shiftBtn'); await p.waitForTimeout(1600);
+  ok(srv.db.records.some(r => r.kind === 'shift'), 'finished shift saved as a record');
+
+  // 6. another driver + duplicate mobile + admin
+  const C = await device(true);
+  let r = C.page;
+  await r.click('#gateSeg button[data-m=register]');
+  await r.fill('#registerForm [name=full_name]', 'Ali Driver'); await r.fill('#registerForm [name=mobile]', '7771234');
+  await r.fill('#registerForm [name=password]', 'pass123'); await r.fill('#registerForm [name=vehicle_number]', 'C 9999');
+  await r.click('#registerForm button[type=submit]'); await r.waitForTimeout(500);
+  ok((await r.textContent('#registerForm .formErr')).includes('already registered'), 'same mobile cannot register twice');
+  await r.fill('#registerForm [name=mobile]', '9876543'); await r.click('#registerForm button[type=submit]'); await r.waitForTimeout(800);
+  const uC = srv.db.users[1];
+  ok(await r.isHidden('#gate') && await entries(r) === 0, 'second driver starts with their own empty data');
+  await r.click('.tabs button[data-v=settings]');
+  ok(await r.isHidden('#adminSect'), 'drivers list hidden from normal drivers');
+  srv.db.profiles[0].is_admin = true;
+  await p.reload(); await p.waitForTimeout(900);
+  await p.click('.tabs button[data-v=settings]'); await p.waitForTimeout(400);
+  ok(await p.isVisible('#adminSect'), 'admin sees the drivers list');
+  ok((await p.textContent('#driverCount')).startsWith('2 registered'), 'drivers list shows both drivers');
+  await p.fill('#driverSearch', 'c 99'); await p.waitForTimeout(200);
+  ok((await p.$$('.driver')).length === 1, 'search by vehicle number works');
+  await p.fill('#driverSearch', ''); await p.waitForTimeout(300);
+  await p.locator('#adminSect').scrollIntoViewIfNeeded(); await shot(p, 'admin-drivers');
+  await p.click(`[data-reset="${uC.id}"]`); await p.fill('#sheet [name=password]', 'reset99'); await p.click('#sheet button[type=submit]'); await p.waitForTimeout(300);
+  ok(uC.password === 'reset99', 'admin reset a driver password');
+  // edit details
+  await r.click('#editProfile'); await r.fill('#sheet [name=vehicle_model]', 'Honda Fit'); await r.click('#sheet button[type=submit]'); await r.waitForTimeout(300);
+  ok(srv.db.profiles[1].vehicle_model === 'Honda Fit', 'driver edits their vehicle details');
+  ok(live(uA.id).every(x => x.user_id === uA.id) && srv.db.records.filter(x => x.user_id === uC.id).length === 0, 'drivers data kept separate');
+
+  // 7. sign out
+  await r.click('#signOut'); await r.waitForTimeout(500);
+  ok(await r.isVisible('#gate') && await entries(r) === 0, 'sign out shows sign-in and clears phone data');
+  await r.fill('#loginForm [name=mobile]', '9876543'); await r.fill('#loginForm [name=password]', 'reset99'); await r.click('#loginForm button[type=submit]'); await r.waitForTimeout(600);
+  ok(await r.isHidden('#gate'), 'driver signs in with the reset password');
+
+  // 8. reopening offline keeps you signed in
+  srv.db.online = false;
+  await p.reload().catch(() => {}); await p.waitForTimeout(600);
+  ok(await p.isHidden('#gate').catch(() => false) && await entries(p) === 4, 'signed-in phone opens with its data when the server is unreachable');
+  srv.db.online = true;
+
+  // dark theme screenshot of gate
+  const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
+
+  console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
+  await browser.close(); web.close(); process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
