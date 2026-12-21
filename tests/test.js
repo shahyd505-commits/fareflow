@@ -318,7 +318,45 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     await tip('.legend [data-arg=fuel]', ['Fuel', 'Times', 'Avg each', '40.00', '+100%'], 'expense row bubble');
     // week view still works
     await page.click('#periodSeg [data-p=week]');
-    await tip('.big[data-tip=net]', ['Net profit', 'Per driving day', 'vs last week'], 'week view: per driving day and vs last week');
+    await tip('.big[data-tip=net]', ['Net profit', 'Per driving day', 'last week'], 'week view: per driving day and vs last week');
+    await ctx.close(); }
+
+
+  // 14. calendar: day bubble, day report, month report
+  { const d0 = new Date(), loc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const day = n => new Date(d0.getFullYear(), d0.getMonth(), n), at = (k, h) => { const x = new Date(k + 'T00:00'); x.setHours(h, 5); return x.getTime(); };
+    const k1 = loc(day(1)), k2 = loc(day(2)), k8 = loc(day(8));
+    const E = (id, amt, date, app, route, h) => ({ id, type: 'income', amount: amt, date, app, route, ts: at(date, h) });
+    const routes = [{ id: 'r1', name: 'Malé × Malé' }, { id: 'r4', name: 'Malé × T 1' }];
+    const { ctx, page } = await device(false, { theme: 'night', routes, goals: { day: 200, month: 3000 },
+      shifts: [{ id: 's2', date: k2, start: at(k2, 16), end: at(k2, 21) }],
+      entries: [E('a', 100, k2, 'avas', 'r4', 17), E('b', 25, k2, 'avas', 'r1', 18), E('c', 30, k2, 'nala', 'r1', 20), { id: 'x', type: 'expense', amount: 40, date: k2, cat: 'fuel', note: 'full tank', ts: at(k2, 16) },
+        E('d', 80, k1, 'avas', 'r1', 19), E('e', 300, k8, 'nala', 'r4', 22)] });
+    await page.click('.tabs button[data-v=calendar]'); await page.waitForTimeout(300);
+    await page.click(`#calGrid [data-day="${k2}"]`); await page.waitForTimeout(200);
+    const b = await page.textContent('#pop');
+    ok(await page.isVisible('#view-calendar') && b.includes('Net 115.00') && b.includes('+155.00') && b.includes('−40.00') && b.includes('avg 51.67') && b.includes('5h 00m') && b.includes('See more'), 'tapping a calendar day opens a details bubble: ' + b.replace(/\s+/g, ' '));
+    await shot(page, 'cal-bubble');
+    await page.click('#popMore'); await page.waitForTimeout(300);
+    const r = await page.textContent('#report');
+    ok(await page.isVisible('#report') && r.includes('Day report') && r.includes('115.00') && r.includes('Vs the day before') && r.includes('Daily goal') && r.includes('78%'), 'See more opens the full day report with comparisons');
+    ok(r.includes('Income per hour') && r.includes('31.00') && r.includes('Fares (3)') && r.includes('Malé × T 1') && r.includes('full tank') && r.includes('Expenses (1)'), 'day report: time on the road, every fare and expense');
+    await shot(page, 'day-report');
+    await page.evaluate(() => document.querySelector('#rContent').scrollTop = 600); await page.waitForTimeout(150); await shot(page, 'day-report-2');
+    await page.click('#rClose'); await page.waitForTimeout(150);
+    ok(await page.isHidden('#report'), 'report closes');
+    await page.click('#calTotals'); await page.waitForTimeout(300);
+    const mr = await page.textContent('#report');
+    ok(mr.includes('Month report') && mr.includes('Vs last month') && mr.includes('Days driven') && mr.includes('Best days') && mr.includes('Best weekdays') && mr.includes('Monthly goal') && mr.includes('Ride apps') && mr.includes('Top routes'), 'monthly net profit card opens the full month report');
+    ok(mr.includes('495.00') && mr.includes('535.00') && mr.includes('Highest fare') && mr.includes('300.00') && (await page.$$('#report .spark i')).length >= 28, 'month report numbers and daily chart');
+    await shot(page, 'month-report');
+    await page.evaluate(() => document.querySelector('#rContent').scrollTop = 700); await page.waitForTimeout(150); await shot(page, 'month-report-2');
+    await page.click('#rClose');
+    const k5 = loc(day(5));
+    await page.click(`#calGrid [data-day="${k5}"]`); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('Nothing logged'), 'empty day says so');
+    await page.click('#popAdd'); await page.waitForTimeout(200);
+    ok(await page.isVisible('#view-add') && (await page.inputValue('#date')) === k5, 'log for this day opens the form on that date');
     await ctx.close(); }
 
   // dark theme screenshot of gate

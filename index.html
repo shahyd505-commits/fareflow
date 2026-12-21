@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.5.0">
+<link rel="stylesheet" href="style.css?v=3.6.0">
 </head>
 <body>
 <header class="top">
@@ -83,7 +83,7 @@
       <div class="calGrid" id="calGrid"></div>
     </div>
     <div class="calKey"><span><i class="pos">●</i> Income</span><span><i class="neg">●</i> Expenses</span><span>Days follow your shifts · tap a day for details</span></div>
-    <div class="card hero" id="calTotals"></div>
+    <div class="card hero" id="calTotals" data-tip="month" role="button" tabindex="0"></div>
   </section>
 
   <!-- ADD -->
@@ -206,7 +206,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.5.0 · works offline</p>
+    <p class="muted center">FareFlow v3.6.0 · works offline</p>
   </section>
 </main>
 
@@ -229,10 +229,17 @@
   </div>
 </div>
 <div id="pop" class="pop" role="dialog" hidden></div>
+<div class="report" id="report" hidden>
+  <div class="bg"></div>
+  <div class="rBody" role="dialog" aria-labelledby="rTitle">
+    <div class="rHead"><div><small id="rSub"></small><h2 id="rTitle"></h2></div><button type="button" class="icon" id="rClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="rScroll" id="rContent"></div>
+  </div>
+</div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.5.0"></script>
-<script src="config.js?v=3.5.0"></script>
+<script src="app.js?v=3.6.0"></script>
+<script src="config.js?v=3.6.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.5.0"></script>
+<script src="cloud.js?v=3.6.0"></script>
 </body>
 </html>
