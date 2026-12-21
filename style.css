@@ -443,3 +443,28 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 .spark i.cur{background:var(--brand2)}
 .sparkX{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:3px}
 .rScroll>.ghost{margin-top:14px}
+
+/* history v3.7: one card per day, tap a row for its bubble */
+#historyList{gap:10px}
+.hMonth{display:flex;justify-content:space-between;align-items:baseline;margin:8px 4px -2px;font-size:12px;color:var(--muted)}
+.hMonth b{font-size:14px;color:var(--ink);font-weight:700}
+.hMonth span{font-weight:650;font-variant-numeric:tabular-nums}
+.hDay{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.hHead{border:0;border-bottom:1px solid var(--line);border-radius:0;display:flex;justify-content:space-between;align-items:center;width:100%;padding:10px 13px 8px;text-align:left;border-bottom:1px solid var(--line);background:transparent}
+.hHead b{font-size:13.5px;font-weight:700}
+.hHead > b{font-variant-numeric:tabular-nums}
+.hHead em{font-style:normal;font-size:10.5px;font-weight:700;color:var(--brand);margin-left:4px;text-transform:uppercase;letter-spacing:.04em}
+.hHead small{display:block;color:var(--muted);font-size:11px;margin-top:1px}
+.hRow{border:0;border-radius:0;display:flex;align-items:center;gap:10px;width:100%;padding:9px 13px;text-align:left;background:transparent}
+.hRow + .hRow{border-top:1px solid var(--line)}
+.hRow:active,.hHead:active{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.hRow .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.hRow .mid{flex:1;min-width:0}
+.hRow .mid b{display:block;font-weight:600;font-size:13px}
+.hRow .mid small{display:block;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hRow .t{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.hRow .amt{font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;min-width:62px;text-align:right}
+.hMore{margin:4px auto 0;padding:9px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-weight:600;font-size:12.5px}
+.pLink.pDel{color:var(--neg,#e5484d)}
+.pLink.pDel.sure{font-weight:700}
+.pHead span.pos{color:var(--pos);font-size:13.5px;font-weight:700}.pHead span.neg{color:var(--neg);font-size:13.5px;font-weight:700}

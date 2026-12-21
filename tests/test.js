@@ -97,7 +97,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   ok(await q.evaluate(() => FF.S.theme) === 'ocean', 'second phone gets the theme');
   ok(srv.db.user_settings[0].data.theme === 'ocean', 'new phone did not overwrite settings with defaults');
   // delete on B, see it vanish on A
-  await q.click('.tabs button[data-v=history]'); await q.click('.item[data-id=old2]'); await q.click('#deleteBtn'); await q.waitForTimeout(1800);
+  await q.click('.tabs button[data-v=history]'); await q.click('.hRow[data-id=old2]'); await q.click('#popDel'); await q.click('#popDel'); await q.waitForTimeout(1800);
   ok(srv.db.records.find(r => r.id === 'old2').deleted === true, 'delete syncs as a deletion');
   await p.evaluate(() => FFCloud.sync()); await p.waitForTimeout(200);
   ok(await entries(p) === 2 && !(await p.evaluate(() => FF.S.entries.some(e => e.id === 'old2'))), 'deletion reaches the first phone');
@@ -358,6 +358,44 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     await page.click('#popAdd'); await page.waitForTimeout(200);
     ok(await page.isVisible('#view-add') && (await page.inputValue('#date')) === k5, 'log for this day opens the form on that date');
     await ctx.close(); }
+
+  // 15. history: day cards, entry bubble with edit and delete
+  { const d0 = new Date(), loc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const ago = n => loc(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - n)), at = (k, h) => { const x = new Date(k + 'T00:00'); x.setHours(h, 5); return x.getTime(); };
+    const k0 = ago(0), k1 = ago(1);
+    const routes = [{ id: 'r1', name: 'Malé × Malé' }, { id: 'r4', name: 'Malé × T 1' }];
+    const many = [];
+    for (let i = 2; i < 40; i++) many.push({ id: 'm' + i, type: 'income', amount: 30, date: ago(i), app: 'avas', route: 'r1', ts: at(ago(i), 20) });
+    const { ctx, page } = await device(false, { routes, entries: [
+      { id: 'h1', type: 'income', amount: 60, date: k0, app: 'avas', route: 'r1', ts: at(k0, 18) },
+      { id: 'h2', type: 'income', amount: 120, date: k0, app: 'nala', route: 'r4', ts: at(k0, 19) },
+      { id: 'hx', type: 'expense', amount: 50, date: k0, cat: 'fuel', note: 'full tank', ts: at(k0, 17) },
+      { id: 'h3', type: 'income', amount: 40, date: k1, app: 'avas', route: 'r1', ts: at(k1, 21) }, ...many] });
+    await page.click('.tabs button[data-v=history]'); await page.waitForTimeout(250);
+    const first = await page.textContent('.hDay');
+    ok((await page.$$('.hDay')).length === 30 && first.includes('Today') && first.includes('130.00') && first.includes('2 trips'), 'history shows one card per day with net and trips: ' + first.replace(/\s+/g, ' ').slice(0, 90));
+    ok(await page.isVisible('#histMore') && (await page.$$('.hMonth')).length >= 1, 'month headers and show-more button');
+    await shot(page, 'history');
+    await page.click('#histMore'); await page.waitForTimeout(150);
+    ok((await page.$$('.hDay')).length === 40 && await page.isHidden('#histMore'), 'show earlier days loads the rest');
+    await page.click('.hRow[data-id=h2]'); await page.waitForTimeout(200);
+    const b = await page.textContent('#pop');
+    ok(await page.isVisible('#view-history') && b.includes('Nala') && b.includes('+120.00') && b.includes('Malé × T 1') && b.includes('Share of the day') && b.includes('Edit') && b.includes('Delete'), 'tapping an entry opens a details bubble, not the form: ' + b.replace(/\s+/g, ' '));
+    await shot(page, 'history-entry');
+    await page.click('#popEdit'); await page.waitForTimeout(200);
+    ok(await page.isVisible('#view-add') && (await page.inputValue('#amount')) === '120', 'Edit opens the entry in the form');
+    await page.click('#cancelEdit'); await page.waitForTimeout(200);
+    await page.click('.hRow[data-id=hx]'); await page.waitForTimeout(150);
+    const bx = await page.textContent('#pop');
+    ok(bx.includes('this month') && bx.includes('full tank'), 'expense bubble shows month total for the type and the note');
+    await page.click('#popDel'); await page.waitForTimeout(100);
+    ok((await page.textContent('#popDel')).includes('Tap again') && await page.evaluate(() => FF.S.entries.some(e => e.id === 'hx')), 'first Delete tap only asks to confirm');
+    await page.click('#popDel'); await page.waitForTimeout(200);
+    ok(!(await page.evaluate(() => FF.S.entries.some(e => e.id === 'hx'))) && await page.isHidden('#pop') && !(await page.$('.hRow[data-id=hx]')), 'second tap deletes the entry');
+    await page.click('.hDay .hHead'); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('See more'), 'tapping a day header opens the day bubble');
+    await ctx.close(); }
+
 
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
