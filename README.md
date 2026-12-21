@@ -11,3 +11,5 @@ A phone app (PWA) for ride-hailing drivers (Avas ride, Nala Taxi) to track incom
 Accounts use Supabase; see [SETUP.md](SETUP.md). Without Supabase keys in `config.js` the app runs phone-only.
 
 Open the GitHub Pages link on your phone, then "Add to Home Screen" to install.
+
+After merging, GitHub Pages redeploys the site in about 2 minutes.
