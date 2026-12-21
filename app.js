@@ -627,16 +627,84 @@ function listHtml(list, group) {
   return out;
 }
 document.addEventListener('click', ev => {
-  const it = ev.target.closest('.item'); if (it) openEdit(it.dataset.id);
+  const it = ev.target.closest('.item, .hRow'); if (it && it.dataset.id) entryBubble(it);
 });
+
+// Tapping an entry: a bubble with its details, how it compares, and Edit / Delete.
+function entryBubble(el) {
+  const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return;
+  const isInc = e.type === 'income', d = parse(e.date);
+  const title = isInc ? appName(e.app) : catName(e.cat);
+  const day = stats(e.date, e.date);
+  const when = nice(d) + (tm(e.ts) ? ` · ${tm(e.ts)}` : '');
+  let body = kv('When', when);
+  if (isInc) {
+    if (routeName(e.route)) body += kv('Route', esc(routeName(e.route)));
+    // average fare over the 30 days before this one (same route if it has one)
+    const lo = iso(addDays(d, -30));
+    const past = inRange(lo, e.date).filter(x => x.type === 'income' && x.id !== e.id);
+    const same = e.route ? past.filter(x => x.route === e.route) : [];
+    const ref = same.length >= 3 ? same : past, avg = ref.length ? sumOf(ref) / ref.reduce((t, x) => t + tripsOf(x), 0) : 0;
+    if (avg) { const diff = e.amount / tripsOf(e) - avg;
+      body += kv(same.length >= 3 ? 'Usual for this route' : 'Your usual fare', `${fmt(avg)} <em class="${diff >= 0 ? 'pos' : 'neg'}">${diff >= 0 ? '▲' : '▼'} ${fmt(Math.abs(diff))}</em>`); }
+    body += kv('Share of the day', `${pct(e.amount, day.I)}% <em>of ${fmt(day.I)}</em>`);
+  } else {
+    const m = e.date.slice(0, 7), monthCat = S.entries.filter(x => x.type === 'expense' && x.cat === e.cat && x.date.startsWith(m));
+    body += kv(`${esc(title)} this month`, `${fmt(sumOf(monthCat))} <em>${monthCat.length}×</em>`);
+    if (day.I) body += kv('Of the day\'s income', `${pct(e.amount, day.I)}%`);
+  }
+  if (e.note) body += `<p class="pTxt">“${esc(e.note)}”</p>`;
+  openPop(el, head(esc(title), `${isInc ? "+" : "−"}${fmt(e.amount)}`).replace("<span>", `<span class="${isInc ? "pos" : "neg"}">`) + body
+    + `<div class="pBtns"><button type="button" class="pLink" id="popEdit">Edit</button><button type="button" class="pLink pDel" id="popDel">Delete</button></div>`);
+  $('#popEdit').onclick = () => { closePop(); openEdit(e.id); };
+  $('#popDel').onclick = ev => {
+    const b = ev.currentTarget;
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Tap again to delete'; return; }
+    S.entries = S.entries.filter(x => x.id !== e.id); save(); closePop(); toast('Deleted'); refresh();
+  };
+}
 
 let filter = 'all';
 $$('#histFilter button').forEach(b => b.onclick = () => {
-  filter = b.dataset.f; $$('#histFilter button').forEach(x => x.classList.toggle('on', x === b)); renderHistory();
+  filter = b.dataset.f; histDays = 30; $$('#histFilter button').forEach(x => x.classList.toggle('on', x === b)); renderHistory();
 });
+let histDays = 30;
+function histRow(e) {
+  const isInc = e.type === 'income';
+  const title = isInc ? appName(e.app) : catName(e.cat);
+  const sub = isInc ? [routeName(e.route) || 'Trip', e.trips > 1 ? `${e.trips} trips` : ''].filter(Boolean).join(' · ') : (e.note || 'Expense');
+  const color = isInc ? (appById(e.app)?.color || '#888') : CAT_COLOR;
+  return `<button class="hRow" data-id="${e.id}"><i class="dot" style="background:${color}"></i>
+    <span class="mid"><b>${esc(title)}</b><small>${esc(sub)}</small></span>
+    <span class="t">${tm(e.ts)}</span><span class="amt ${isInc ? 'pos' : 'neg'}">${isInc ? '+' : '−'}${fmt(e.amount)}</span></button>`;
+}
 function renderHistory() {
-  const list = S.entries.filter(e => filter === 'all' || e.type === filter);
-  $('#historyList').innerHTML = list.length ? listHtml(list, true) : '<div class="empty">No entries yet.</div>';
+  const list = S.entries.filter(e => filter === 'all' || e.type === filter)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  if (!list.length) { $('#historyList').innerHTML = '<div class="empty">No entries yet.</div>'; return; }
+  const byDay = new Map();
+  list.forEach(e => { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(e); });
+  const days = [...byDay.keys()], shown = days.slice(0, histDays);
+  let out = '', curM = null;
+  for (const k of shown) {
+    const m = k.slice(0, 7);
+    if (m !== curM) {
+      curM = m;
+      const ms = stats(m + '-01', m + '-31');
+      const val = filter === 'income' ? '+' + fmt(ms.I) : filter === 'expense' ? '−' + fmt(ms.E) : 'Net ' + sign(ms.N);
+      out += `<div class="hMonth"><b>${MONTHS_L[+m.slice(5) - 1]} ${m.slice(0, 4)}</b><span>${val}</span></div>`;
+    }
+    const es = byDay.get(k), f = stats(k, k);
+    const trips = es.filter(e => e.type === 'income').reduce((t, e) => t + tripsOf(e), 0);
+    const meta = [trips ? `${trips} trip${trips > 1 ? 's' : ''}` : '', f.hrs >= 0.1 ? dur(f.ms) + ' online' : ''].filter(Boolean).join(' · ');
+    const tot = filter === 'income' ? `<b class="pos">+${fmt(f.I)}</b>` : filter === 'expense' ? `<b class="neg">−${fmt(f.E)}</b>`
+      : `<b class="${f.N >= 0 ? '' : 'neg'}">${sign(f.N)}</b>`;
+    out += `<div class="hDay"><button class="hHead" data-day="${k}"><span><b>${nice(parse(k))}${k === today() ? ' <em>Today</em>' : ''}</b><small>${meta || '&nbsp;'}</small></span>${tot}</button>${es.map(histRow).join('')}</div>`;
+  }
+  if (days.length > shown.length) out += `<button class="hMore" id="histMore">Show earlier days (${days.length - shown.length})</button>`;
+  $('#historyList').innerHTML = out;
+  $('#histMore') && ($('#histMore').onclick = () => { histDays += 30; renderHistory(); });
+  $$('#historyList .hHead').forEach(b => b.onclick = () => calDayBubble(b));
 }
 
 // ---------- calendar ----------
