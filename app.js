@@ -139,7 +139,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- navigation ----------
 function show(v) {
-  closePop();
+  closePop(); $('#report').hidden = true;
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   const h = new Date().getHours();
@@ -493,6 +493,109 @@ const TIPS = {
       + kv('Share of expenses', pct(v, c.E) + '%') + cmp(v, sumOf(p.exp.filter(e => e.cat === id)), prevL);
   },
 };
+// ---------- calendar: day bubble, full day report, full month report ----------
+const MONTHS_L = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const sign = n => (n < 0 ? '−' : '') + fmt(Math.abs(n));
+const up = (a, b) => { if (!b && !a) return '<span class="muted">–</span>'; if (!b) return '<span class="muted">new</span>'; const d = a - b; return `<span class="${d >= 0 ? 'pos' : 'neg'}">${d >= 0 ? '▲' : '▼'} ${fmt(Math.abs(d))}</span>`; };
+const hbars = (rows, total, color) => rows.length ? rows.map(([label, v, note]) => `<div class="hb"><div class="hbT"><span>${label}</span><b>${fmt(v)}</b></div>
+  <div class="hbB"><i style="width:${total ? Math.max(v / total * 100, 2).toFixed(1) : 0}%;${color ? 'background:' + color(label) : ''}"></i></div>${note ? `<small>${note}</small>` : ''}</div>`).join('') : '<div class="emptyMini">Nothing here yet.</div>';
+const sec = (title, body) => `<section class="rSec"><h3>${title}</h3>${body}</section>`;
+const tm = ts => ts > 1e12 ? hm(ts) : '';
+function dayFacts(k) {
+  const s = stats(k, k), sh = shiftsOn(k, k);
+  const times = s.inc.map(e => e.ts).filter(t => t > 1e12).sort((a, b) => a - b);
+  return { ...s, sh, first: times[0], last: times[times.length - 1] };
+}
+function calDayBubble(btn) {
+  const k = btn.dataset.day, f = dayFacts(k), d = parse(k);
+  const body = f.list.length || f.sh.length
+    ? kv('Income', '+' + fmt(f.I), 'pos') + kv('Expenses', '−' + fmt(f.E), 'neg') + kv('Trips', `${f.trips}${f.trips ? ` <em>avg ${fmt(f.I / f.trips)}</em>` : ''}`)
+      + (f.hrs >= 0.1 ? kv('Online', `${dur(f.ms)} <em>${fmt(f.I / f.hrs)}/h</em>`) : '')
+    : '<p class="pTxt">Nothing logged on this day.</p>';
+  openPop(btn, head(nice(d), (f.list.length ? 'Net ' + sign(f.N) : '')) + body
+    + `<div class="pBtns">${f.list.length || f.sh.length ? '<button type="button" class="pLink" id="popMore">See more</button>' : ''}<button type="button" class="pLink" id="popAdd">${f.list.length ? 'Open day' : 'Log for this day'}</button></div>`);
+  $('#popMore') && ($('#popMore').onclick = () => { closePop(); dayReport(k); });
+  $('#popAdd').onclick = () => {
+    closePop();
+    if (f.list.length) { period = 'day'; anchor = d; $$('#periodSeg button').forEach(x => x.classList.toggle('on', x.dataset.p === 'day')); show('home'); }
+    else { resetForm(); $('#date').value = k; show('add'); }
+  };
+}
+function openReport(sub, title, html) {
+  $('#rSub').textContent = sub; $('#rTitle').textContent = title; $('#rContent').innerHTML = html;
+  $('#report').hidden = false; $('#rContent').scrollTop = 0;
+}
+const closeReport = () => { $('#report').hidden = true; };
+$('#rClose').onclick = closeReport; $('#report .bg').onclick = closeReport;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeReport(); closePop(); } });
+
+function dayReport(k) {
+  const f = dayFacts(k), d = parse(k), prevK = iso(addDays(d, -1)), p = stats(prevK, prevK);
+  // your usual driving day: the 30 days before, counting only days with fares
+  const back = [...Array(30)].map((_, i) => iso(addDays(d, -i - 1))).map(x => stats(x, x)).filter(x => x.I > 0);
+  const avgN = back.length ? back.reduce((t, x) => t + x.N, 0) / back.length : 0;
+  const sameWd = back.filter(x => parse(x.list[0].date).getDay() === d.getDay());
+  const wdN = sameWd.length ? sameWd.reduce((t, x) => t + x.N, 0) / sameWd.length : 0;
+  const goal = +(S.goals?.day) || 0;
+  const apps = sumBy(f.inc, 'app').map(([id, x]) => [esc(appName(id)), x.v, `${x.n} trip${x.n === 1 ? '' : 's'} · avg ${fmt(x.v / x.n)}`]);
+  const routes = sumBy(f.inc, 'route').sort((a, b) => b[1].n - a[1].n).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
+  const fares = [...f.inc].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(e => `<div class="tl"><span class="t">${tm(e.ts) || '–'}</span><span class="m"><b>${esc(appName(e.app))}</b><small>${esc(routeName(e.route) || 'No route')}</small></span><b class="pos">+${fmt(e.amount)}</b></div>`).join('');
+  const costs = f.exp.map(e => `<div class="tl"><span class="t">${tm(e.ts) || '–'}</span><span class="m"><b>${esc(catName(e.cat))}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><b class="neg">−${fmt(e.amount)}</b></div>`).join('');
+  const html = `<div class="rHero"><small>Net profit</small><b>MVR ${sign(f.N)}</b>
+      <div class="row3"><div><small>Income</small><span>${fmt(f.I)}</span></div><div><small>Expenses</small><span>${fmt(f.E)}</span></div><div><small>Trips</small><span>${f.trips}</span></div></div></div>`
+    + sec('How it compares',
+      kv('Vs the day before', up(f.N, p.N)) + kv('Vs your average day', back.length ? `${up(f.N, avgN)} <em>avg ${fmt(avgN)}</em>` : '–')
+      + (sameWd.length ? kv(`Vs your usual ${DAYS[d.getDay()]}`, `${up(f.N, wdN)} <em>avg ${fmt(wdN)}</em>`) : '')
+      + (goal ? kv('Daily goal', `${pct(f.I, goal)}% <em>of ${fmt(goal)}</em>`, f.I >= goal ? 'pos' : '') : ''))
+    + sec('Time on the road',
+      (f.sh.length ? f.sh.map(x => kv('Shift', `${hm(x.start)} → ${x.end ? hm(x.end) : 'now'}`)).join('') : '')
+      + kv('Online', f.hrs >= 0.1 ? dur(f.ms) : '–') + kv('Income per hour', f.hrs >= 0.1 ? fmt(f.I / f.hrs) : '–') + kv('Trips per hour', f.hrs >= 0.1 ? (f.trips / f.hrs).toFixed(1) : '–')
+      + (f.first ? kv('First and last fare', `${hm(f.first)} – ${hm(f.last)}`) : ''))
+    + sec('Ride apps', hbars(apps, f.I, l => appById(S.apps.concat(RIDE_APPS).find(a => esc(a.name) === l)?.id)?.color || 'var(--brand)'))
+    + sec('Routes', hbars(routes, Math.max(...routes.map(r => r[1]), 0)))
+    + sec(`Fares (${f.inc.length})`, fares || '<div class="emptyMini">No fares.</div>')
+    + (f.exp.length ? sec(`Expenses (${f.exp.length})`, costs) : '')
+    + `<button type="button" class="ghost" id="rOpenDay">Open this day on the dashboard</button>`;
+  openReport('Day report', nice(d), html);
+  $('#rOpenDay').onclick = () => { closeReport(); period = 'day'; anchor = d; $$('#periodSeg button').forEach(x => x.classList.toggle('on', x.dataset.p === 'day')); show('home'); };
+}
+
+function monthReport() {
+  const y = calMonth.getFullYear(), m = calMonth.getMonth(), lo = iso(new Date(y, m, 1)), hi = iso(new Date(y, m + 1, 0));
+  const plo = iso(new Date(y, m - 1, 1)), phi = iso(new Date(y, m, 0));
+  const c = stats(lo, hi), p = stats(plo, phi), goal = +(S.goals?.month) || 0;
+  const t = today(), daysSoFar = hi < t ? new Date(y, m + 1, 0).getDate() : lo > t ? 0 : parse(t).getDate();
+  const per = {}; c.list.forEach(e => { const d = per[e.date] = per[e.date] || { I: 0, E: 0 }; e.type === 'income' ? d.I += e.amount : d.E += e.amount; });
+  const dn = Object.entries(per).map(([k, v]) => [k, v.I - v.E, v.I]).filter(x => x[2] > 0).sort((a, b) => b[1] - a[1]);
+  const wd = [0, 1, 2, 3, 4, 5, 6].map(i => (i + S.weekStart) % 7).map(w => { const ds = dn.filter(x => parse(x[0]).getDay() === w); return [DAYS[w], ds.length ? ds.reduce((t, x) => t + x[1], 0) / ds.length : 0, ds.length ? `${ds.length} day${ds.length === 1 ? '' : 's'}` : 'not driven']; });
+  const wdMax = Math.max(...wd.map(x => x[1]), 0);
+  const nDays = new Date(y, m + 1, 0).getDate(), dmax = Math.max(...Object.values(per).map(v => v.I), 1);
+  const spark = `<div class="spark">${[...Array(nDays)].map((_, i) => { const k = `${y}-${pad(m + 1)}-${pad(i + 1)}`, v = per[k]?.I || 0;
+    return `<i class="${k === t ? 'cur' : ''}" style="height:${Math.max(v / dmax * 100, 3).toFixed(1)}%" title="${i + 1}: ${fmt(v)}"></i>`; }).join('')}</div><div class="sparkX"><span>1</span><span>${Math.ceil(nDays / 2)}</span><span>${nDays}</span></div>`;
+  const apps = sumBy(c.inc, 'app').map(([id, x]) => [esc(appName(id)), x.v, `${x.n} trips · avg ${fmt(x.v / x.n)} · ${pct(x.v, c.I)}%`]);
+  const routes = sumBy(c.inc, 'route').sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
+  const cats = sumBy(c.exp, 'cat').map(([id, x]) => [esc(catName(id)), x.v, `${x.n}× · ${pct(x.v, c.E)}% of expenses`]);
+  const fares = c.inc.map(e => e.amount / tripsOf(e));
+  const html = `<div class="rHero"><small>Net profit</small><b>MVR ${sign(c.N)}</b>
+      <div class="row3"><div><small>Income</small><span>${fmt(c.I)}</span></div><div><small>Expenses</small><span>${fmt(c.E)}</span></div><div><small>Trips</small><span>${c.trips}</span></div></div></div>`
+    + sec('Vs last month', kv('Net profit', `${up(c.N, p.N)} <em>${fmt(p.N)}</em>`) + kv('Income', `${up(c.I, p.I)} <em>${fmt(p.I)}</em>`)
+      + kv('Expenses', `${c.E - p.E > 0 ? `<span class="neg">▲ ${fmt(c.E - p.E)}</span>` : c.E - p.E < 0 ? `<span class="pos">▼ ${fmt(p.E - c.E)}</span>` : '<span class="muted">–</span>'} <em>${fmt(p.E)}</em>`)
+      + kv('Trips', `${c.trips - p.trips >= 0 ? '▲' : '▼'} ${Math.abs(c.trips - p.trips)} <em>${p.trips}</em>`)
+      + (goal ? kv('Monthly goal', `${pct(c.I, goal)}% <em>${c.I >= goal ? 'reached' : fmt(goal - c.I) + ' to go'}</em>`, c.I >= goal ? 'pos' : '') : ''))
+    + sec('Daily income', spark)
+    + sec('Driving', kv('Days driven', `${dn.length} <em>of ${daysSoFar || nDays}</em>`) + kv('Avg net per driving day', dn.length ? fmt(dn.reduce((t, x) => t + x[1], 0) / dn.length) : '–')
+      + kv('Avg trips per day', dn.length ? (c.trips / dn.length).toFixed(1) : '–') + kv('Profit margin', c.I ? pct(c.N, c.I) + '%' : '–')
+      + kv('Time online', c.hrs >= 0.1 ? `${dur(c.ms)} <em>${c.shifts} shift${c.shifts === 1 ? '' : 's'}</em>` : '–') + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.I / c.hrs) : '–')
+      + kv('Avg fare', c.trips ? fmt(c.I / c.trips) : '–') + (fares.length ? kv('Highest fare', fmt(Math.max(...fares))) : ''))
+    + sec('Best days', dn.slice(0, 3).map(([k, v]) => kv(nice(parse(k)), fmt(v), 'pos')).join('') || '<div class="emptyMini">No days yet.</div>')
+      .replace('</section>', (dn.length > 3 ? `<div class="kvSep"></div>` + kv('Lowest day', `${nice(parse(dn[dn.length - 1][0]))} <em>${sign(dn[dn.length - 1][1])}</em>`) : '') + '</section>')
+    + sec('Best weekdays <small>avg net per driving day</small>', hbars(wd.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), wdMax) + (wd.some(x => !x[1]) ? `<p class="pTxt">Not driven: ${wd.filter(x => !x[1]).map(x => x[0]).join(', ')}</p>` : ''))
+    + sec('Ride apps', hbars(apps, c.I))
+    + sec('Top routes', hbars(routes, Math.max(...routes.map(r => r[1]), 0)))
+    + sec('Expenses', hbars(cats, c.E, () => 'var(--neg)'));
+  openReport('Month report', `${MONTHS_L[m]} ${y}`, html);
+}
+
 $('#view-home').addEventListener('click', ev => {
   const el = ev.target.closest('[data-tip]'); if (!el) return;
   const f = TIPS[el.dataset.tip]; if (f) openPop(el, f(el.dataset.arg ?? ''));
@@ -554,15 +657,14 @@ function renderCalendar() {
     h += `<button data-day="${k}" class="${k === t ? 'today' : ''} ${v ? 'has' : ''} ${shiftDays.has(k) ? 'shift' : ''}"><span class="d">${d}</span>${v?.i ? `<small class="pos">${short(v.i)}</small>` : ''}${v?.x ? `<small class="neg">${short(v.x)}</small>` : ''}</button>`;
   }
   $('#calGrid').innerHTML = h;
-  $$('#calGrid button[data-day]').forEach(b => b.onclick = () => {
-    period = 'day'; anchor = parse(b.dataset.day);
-    $$('#periodSeg button').forEach(x => x.classList.toggle('on', x.dataset.p === 'day')); show('home');
-  });
+  $$('#calGrid button[data-day]').forEach(b => b.onclick = () => calDayBubble(b));
   const vals = Object.values(by);
   const I = vals.reduce((a, v) => a + v.i, 0), X = vals.reduce((a, v) => a + v.x, 0);
   $('#calTotals').innerHTML = `<div class="lbl">Month net profit</div><div class="big">${mvr(I - X)}</div>
     <div class="row3"><div><div class="lbl">Income</div><div class="pos">${fmt(I)}</div></div><div><div class="lbl">Expenses</div><div class="neg">${fmt(X)}</div></div><div><div class="lbl">Days driven</div><div>${vals.filter(v => v.i).length}</div></div></div>`;
 }
+$('#calTotals').onclick = () => monthReport();
+$('#calTotals').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); monthReport(); } };
 $('#calPrev').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1); renderCalendar(); };
 $('#calNext').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1); renderCalendar(); };
 
