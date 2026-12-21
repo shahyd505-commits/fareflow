@@ -468,3 +468,6 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 .pLink.pDel{color:var(--neg,#e5484d)}
 .pLink.pDel.sure{font-weight:700}
 .pHead span.pos{color:var(--pos);font-size:13.5px;font-weight:700}.pHead span.neg{color:var(--neg);font-size:13.5px;font-weight:700}
+/* signature: Audiowide (SIL Open Font License), subset to the letters of "App by Shadow" */
+@font-face{font-family:'FF Sig';src:url(vendor/audiowide-sig.ttf) format('truetype');font-display:swap}
+.sig{font-family:'FF Sig',system-ui,sans-serif;text-align:center;font-size:21px;color:var(--tabOn,var(--brand));margin:2px 0 8px;letter-spacing:.02em}
