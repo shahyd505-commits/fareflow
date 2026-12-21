@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.8.0">
+<link rel="stylesheet" href="style.css?v=3.9.0">
 </head>
 <body>
 <header class="top">
@@ -95,8 +95,12 @@
         <button type="button" data-t="expense" class="exp">Expense</button>
       </div>
 
-      <label>Amount (MVR)
-        <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" required>
+      <label id="amountLbl">Amount (MVR)
+        <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+      </label>
+
+      <label id="bonusWrap">Bonus (MVR, optional)
+        <input id="bonus" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
       </label>
 
       <label>Date
@@ -106,8 +110,10 @@
       <div id="incomeFields">
         <div class="lbl">Ride app</div>
         <div class="chips" id="appChips"></div>
-        <div class="lbl">Trip details</div>
-        <div class="chips routes" id="routeChips"></div>
+        <div id="routeWrap">
+          <div class="lbl">Trip details</div>
+          <div class="chips routes" id="routeChips"></div>
+        </div>
       </div>
 
       <div id="expenseFields" hidden>
@@ -206,7 +212,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.8.0 · works offline</p>
+    <p class="muted center">FareFlow v3.9.0 · works offline</p>
     <p class="sig">App by Shadow</p>
   </section>
 </main>
@@ -238,9 +244,9 @@
   </div>
 </div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.8.0"></script>
-<script src="config.js?v=3.8.0"></script>
+<script src="app.js?v=3.9.0"></script>
+<script src="config.js?v=3.9.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.8.0"></script>
+<script src="cloud.js?v=3.9.0"></script>
 </body>
 </html>

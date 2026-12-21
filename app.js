@@ -13,6 +13,7 @@ const RIDE_APPS = [
   { id: 'eeezap', name: 'Eeezap', color: '#2a8c8c' },
   { id: 'gaadiya', name: 'Gaadiya App', color: '#a83a5a' },
   { id: 'goride', name: 'GoRide', color: '#d0533b' },
+  { id: 'random', name: 'Random Rides', color: '#6b7a86' }, // rides outside the apps
 ];
 const norm = n => String(n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const CAT_COLOR = '#b3412e';
@@ -58,8 +59,15 @@ function normalizeApps() {
     if (hit) on.add(hit.id); else if (a && a.id && !old.some(o => o.id === a.id)) old.push({ id: a.id, name: a.name, color: a.color });
   });
   if (!on.size) { on.add('avas'); on.add('nala'); }
+  if (!S.seen?.random) { on.add('random'); S.seen = { ...(S.seen || {}), random: 1 }; } // switch the new option on once
   S.apps = RIDE_APPS.filter(r => on.has(r.id)).map(r => ({ ...r }));
   S.oldApps = old;
+  // Bonuses now have their own box: turn the old "Bonus" route into bonus entries and drop the chip.
+  const bonusRoutes = (S.routes || []).filter(r => norm(r.name) === 'bonus').map(r => r.id);
+  if (bonusRoutes.length) {
+    S.entries.forEach(e => { if (e.type === 'income' && bonusRoutes.includes(e.route)) { delete e.route; e.bonus = true; } });
+    S.routes = S.routes.filter(r => !bonusRoutes.includes(r.id));
+  }
 }
 normalizeApps();
 const persist = () => localStorage.setItem(KEY, JSON.stringify(S));
@@ -81,7 +89,8 @@ const catById = id => S.cats.find(c => c.id === id);
 const appName = id => appById(id)?.name || (id ? 'Removed app' : 'Shared');
 const catName = id => catById(id)?.name || 'Other';
 const routeName = id => S.routes.find(r => r.id === id)?.name || '';
-const tripsOf = e => e.type !== 'income' ? 0 : (e.trips || 1);
+const tripsOf = e => e.type !== 'income' || e.bonus ? 0 : (e.trips || 1);
+const fareSum = a => a.reduce((t, e) => t + (e.type === 'income' && !e.bonus ? e.amount : 0), 0); // income without bonuses
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const nice = d => `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
@@ -281,7 +290,7 @@ function renderHome() {
   }
   const tile = (c, ic, v, l, tip) => `<div class="tile ${c}" data-tip="${tip}" role="button" tabindex="0"><span class="ti">${ICONS[ic]}</span><b>${v}</b><small>${l}</small></div>`;
   $('#bento').innerHTML =
-    tile('c1', 'trip', trips ? fmt(I / trips) : '–', 'avg per trip', 'avg') +
+    tile('c1', 'trip', trips ? fmt(fareSum(inc) / trips) : '–', 'avg per trip', 'avg') +
     tile('c2', 'margin', I ? Math.round(N / I * 100) + '%' : '–', 'profit margin', 'margin') +
     tile('c3', 'route', rr.length ? esc(rr[0][0]) : '–', rr.length ? `top route · ${rr[0][1][0]} trip${rr[0][1][0] > 1 ? 's' : ''}` : 'top route', 'routes') +
     (hrs >= 0.1 ? tile('c4', 'clock', fmt(I / hrs), `per hour · ${dur(ms)} online`, 'hours') : tile('c4', 'star', best[0], esc(best[1]), 'best'));
@@ -392,7 +401,8 @@ function stats(lo, hi) {
   const I = sumOf(inc), E = sumOf(exp), trips = inc.reduce((t, e) => t + tripsOf(e), 0);
   const ms = shiftsOn(lo, hi).reduce((t, x) => t + shiftMs(x), 0);
   const days = new Set(inc.map(e => e.date)).size;
-  return { list, inc, exp, I, E, N: I - E, trips, hrs: ms / 3600000, ms, shifts: shiftsOn(lo, hi).length, days };
+  const F = fareSum(inc);
+  return { list, inc, exp, I, E, F, B: I - F, N: I - E, trips, hrs: ms / 3600000, ms, shifts: shiftsOn(lo, hi).length, days };
 }
 function periodStats() {
   const r = range(), pr = prevRange(r);
@@ -426,7 +436,7 @@ const TIPS = {
   inc() {
     const { cur: c, prev: p, prevL } = periodStats();
     const apps = sumBy(c.inc, 'app').slice(0, 3).map(([id, x]) => kv(esc(appName(id)), `${fmt(x.v)} <em>${pct(x.v, c.I)}%</em>`)).join('');
-    return head('Income', 'MVR ' + fmt(c.I)) + (apps || kv('No fares yet', '')) + (period !== 'day' && c.days ? kv('Per driving day', fmt(c.I / c.days)) : '') + cmp(c.I, p.I, prevL);
+    return head('Income', 'MVR ' + fmt(c.I)) + (apps || kv('No fares yet', '')) + (c.B ? kv('Bonuses', '+' + fmt(c.B), 'pos') : '') + (period !== 'day' && c.days ? kv('Per driving day', fmt(c.I / c.days)) : '') + cmp(c.I, p.I, prevL);
   },
   exp() {
     const { cur: c, prev: p, prevL } = periodStats();
@@ -435,13 +445,13 @@ const TIPS = {
   },
   trips() {
     const { cur: c, prev: p, prevL } = periodStats(), bh = busiestHour(c.inc);
-    return head('Trips', c.trips) + kv('Avg fare', c.trips ? fmt(c.I / c.trips) : '–') + (c.hrs >= 0.1 ? kv('Trips per hour', (c.trips / c.hrs).toFixed(1)) : '')
+    return head('Trips', c.trips) + kv('Avg fare', c.trips ? fmt(c.F / c.trips) : '–') + (c.hrs >= 0.1 ? kv('Trips per hour', (c.trips / c.hrs).toFixed(1)) : '')
       + (bh ? kv('Busiest hour', bh) : '') + (p.trips || c.trips ? `<p class="pFoot">${c.trips - p.trips === 0 ? 'Same as' : `<b class="${c.trips > p.trips ? 'pos' : 'neg'}">${c.trips > p.trips ? '▲' : '▼'} ${Math.abs(c.trips - p.trips)}</b> vs`} ${prevL} (${p.trips})</p>` : '');
   },
   avg() {
-    const { cur: c, prev: p, prevL } = periodStats(), f = c.inc.map(e => e.amount / tripsOf(e));
-    return head('Avg per trip', c.trips ? 'MVR ' + fmt(c.I / c.trips) : '–') + (f.length ? kv('Highest fare', fmt(Math.max(...f)), 'pos') + kv('Lowest fare', fmt(Math.min(...f))) : kv('No fares yet', ''))
-      + (c.trips && p.trips ? cmp(c.I / c.trips, p.I / p.trips, prevL) : '');
+    const { cur: c, prev: p, prevL } = periodStats(), f = c.inc.filter(e => !e.bonus).map(e => e.amount / tripsOf(e));
+    return head('Avg per trip', c.trips ? 'MVR ' + fmt(c.F / c.trips) : '–') + (f.length ? kv('Highest fare', fmt(Math.max(...f)), 'pos') + kv('Lowest fare', fmt(Math.min(...f))) : kv('No fares yet', ''))
+      + (c.trips && p.trips ? cmp(c.F / c.trips, p.F / p.trips, prevL) : '');
   },
   margin() {
     const { cur: c, prev: p, prevL } = periodStats(), m = pct(c.N, c.I), pm = pct(p.N, p.I);
@@ -475,7 +485,7 @@ const TIPS = {
     const a = c.inc.filter(e => e.app === id), pa = p.inc.filter(e => e.app === id), I = sumOf(a), n = a.reduce((t, e) => t + tripsOf(e), 0);
     const tr = sumBy(a, 'route').sort((x, y) => y[1].n - x[1].n)[0]; // most trips
     return head(esc(appName(id)), 'MVR ' + fmt(I)) + kv('Trips', `${n} <em>${pct(n, c.trips)}% of all</em>`)
-      + kv('Avg fare', n ? `${fmt(I / n)} <em>${c.trips ? (I / n >= c.I / c.trips ? 'above' : 'below') + ' your avg' : ''}</em>` : '–')
+      + kv('Avg fare', n ? `${fmt(I / n)} <em>${c.trips ? (I / n >= c.F / c.trips ? 'above' : 'below') + ' your avg' : ''}</em>` : '–')
       + (tr && n ? kv('Top route', esc(routeName(tr[0]) || 'No route')) : '') + cmp(I, sumOf(pa), prevL);
   },
   route(id) {
@@ -509,7 +519,7 @@ function dayFacts(k) {
 function calDayBubble(btn) {
   const k = btn.dataset.day, f = dayFacts(k), d = parse(k);
   const body = f.list.length || f.sh.length
-    ? kv('Income', '+' + fmt(f.I), 'pos') + kv('Expenses', '−' + fmt(f.E), 'neg') + kv('Trips', `${f.trips}${f.trips ? ` <em>avg ${fmt(f.I / f.trips)}</em>` : ''}`)
+    ? kv('Income', '+' + fmt(f.I), 'pos') + kv('Expenses', '−' + fmt(f.E), 'neg') + kv('Trips', `${f.trips}${f.trips ? ` <em>avg ${fmt(f.F / f.trips)}</em>` : ''}`)
       + (f.hrs >= 0.1 ? kv('Online', `${dur(f.ms)} <em>${fmt(f.I / f.hrs)}/h</em>`) : '')
     : '<p class="pTxt">Nothing logged on this day.</p>';
   openPop(btn, head(nice(d), (f.list.length ? 'Net ' + sign(f.N) : '')) + body
@@ -539,7 +549,7 @@ function dayReport(k) {
   const goal = +(S.goals?.day) || 0;
   const apps = sumBy(f.inc, 'app').map(([id, x]) => [esc(appName(id)), x.v, `${x.n} trip${x.n === 1 ? '' : 's'} · avg ${fmt(x.v / x.n)}`]);
   const routes = sumBy(f.inc, 'route').sort((a, b) => b[1].n - a[1].n).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
-  const fares = [...f.inc].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(e => `<div class="tl"><span class="t">${tm(e.ts) || '–'}</span><span class="m"><b>${esc(appName(e.app))}</b><small>${esc(routeName(e.route) || 'No route')}</small></span><b class="pos">+${fmt(e.amount)}</b></div>`).join('');
+  const fares = [...f.inc].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(e => `<div class="tl"><span class="t">${tm(e.ts) || '–'}</span><span class="m"><b>${esc(appName(e.app))}</b><small>${e.bonus ? 'Bonus' : esc(routeName(e.route) || 'No route')}</small></span><b class="pos">+${fmt(e.amount)}</b></div>`).join('');
   const costs = f.exp.map(e => `<div class="tl"><span class="t">${tm(e.ts) || '–'}</span><span class="m"><b>${esc(catName(e.cat))}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><b class="neg">−${fmt(e.amount)}</b></div>`).join('');
   const html = `<div class="rHero"><small>Net profit</small><b>MVR ${sign(f.N)}</b>
       <div class="row3"><div><small>Income</small><span>${fmt(f.I)}</span></div><div><small>Expenses</small><span>${fmt(f.E)}</span></div><div><small>Trips</small><span>${f.trips}</span></div></div></div>`
@@ -575,7 +585,7 @@ function monthReport() {
   const apps = sumBy(c.inc, 'app').map(([id, x]) => [esc(appName(id)), x.v, `${x.n} trips · avg ${fmt(x.v / x.n)} · ${pct(x.v, c.I)}%`]);
   const routes = sumBy(c.inc, 'route').sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
   const cats = sumBy(c.exp, 'cat').map(([id, x]) => [esc(catName(id)), x.v, `${x.n}× · ${pct(x.v, c.E)}% of expenses`]);
-  const fares = c.inc.map(e => e.amount / tripsOf(e));
+  const fares = c.inc.filter(e => !e.bonus).map(e => e.amount / tripsOf(e));
   const html = `<div class="rHero"><small>Net profit</small><b>MVR ${sign(c.N)}</b>
       <div class="row3"><div><small>Income</small><span>${fmt(c.I)}</span></div><div><small>Expenses</small><span>${fmt(c.E)}</span></div><div><small>Trips</small><span>${c.trips}</span></div></div></div>`
     + sec('Vs last month', kv('Net profit', `${up(c.N, p.N)} <em>${fmt(p.N)}</em>`) + kv('Income', `${up(c.I, p.I)} <em>${fmt(p.I)}</em>`)
@@ -586,7 +596,7 @@ function monthReport() {
     + sec('Driving', kv('Days driven', `${dn.length} <em>of ${daysSoFar || nDays}</em>`) + kv('Avg net per driving day', dn.length ? fmt(dn.reduce((t, x) => t + x[1], 0) / dn.length) : '–')
       + kv('Avg trips per day', dn.length ? (c.trips / dn.length).toFixed(1) : '–') + kv('Profit margin', c.I ? pct(c.N, c.I) + '%' : '–')
       + kv('Time online', c.hrs >= 0.1 ? `${dur(c.ms)} <em>${c.shifts} shift${c.shifts === 1 ? '' : 's'}</em>` : '–') + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.I / c.hrs) : '–')
-      + kv('Avg fare', c.trips ? fmt(c.I / c.trips) : '–') + (fares.length ? kv('Highest fare', fmt(Math.max(...fares))) : ''))
+      + kv('Avg fare', c.trips ? fmt(c.F / c.trips) : '–') + (fares.length ? kv('Highest fare', fmt(Math.max(...fares))) : ''))
     + sec('Best days', dn.slice(0, 3).map(([k, v]) => kv(nice(parse(k)), fmt(v), 'pos')).join('') || '<div class="emptyMini">No days yet.</div>')
       .replace('</section>', (dn.length > 3 ? `<div class="kvSep"></div>` + kv('Lowest day', `${nice(parse(dn[dn.length - 1][0]))} <em>${sign(dn[dn.length - 1][1])}</em>`) : '') + '</section>')
     + sec('Best weekdays <small>avg net per driving day</small>', hbars(wd.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), wdMax) + (wd.some(x => !x[1]) ? `<p class="pTxt">Not driven: ${wd.filter(x => !x[1]).map(x => x[0]).join(', ')}</p>` : ''))
@@ -608,7 +618,7 @@ $('#view-home').addEventListener('keydown', ev => {
 function itemHtml(e) {
   const isInc = e.type === 'income';
   const title = isInc ? appName(e.app) : catName(e.cat);
-  const sub = isInc ? [routeName(e.route) || 'Trip', e.trips > 1 ? `${e.trips} trips` : '', e.note].filter(Boolean).join(' · ')
+  const sub = isInc ? (e.bonus ? 'Bonus' : [routeName(e.route) || 'Trip', e.trips > 1 ? `${e.trips} trips` : '', e.note].filter(Boolean).join(' · '))
     : (e.note || 'Expense');
   const color = isInc ? (appById(e.app)?.color || '#888') : CAT_COLOR;
   return `<button class="item" data-id="${e.id}"><span class="ic" style="background:${color}">${esc(title.charAt(0).toUpperCase())}</span>
@@ -638,11 +648,13 @@ function entryBubble(el) {
   const day = stats(e.date, e.date);
   const when = nice(d) + (tm(e.ts) ? ` · ${tm(e.ts)}` : '');
   let body = kv('When', when);
-  if (isInc) {
+  if (isInc && e.bonus) {
+    body += kv('Type', 'Bonus') + kv('Share of the day', `${pct(e.amount, day.I)}% <em>of ${fmt(day.I)}</em>`);
+  } else if (isInc) {
     if (routeName(e.route)) body += kv('Route', esc(routeName(e.route)));
     // average fare over the 30 days before this one (same route if it has one)
     const lo = iso(addDays(d, -30));
-    const past = inRange(lo, e.date).filter(x => x.type === 'income' && x.id !== e.id);
+    const past = inRange(lo, e.date).filter(x => x.type === 'income' && !x.bonus && x.id !== e.id);
     const same = e.route ? past.filter(x => x.route === e.route) : [];
     const ref = same.length >= 3 ? same : past, avg = ref.length ? sumOf(ref) / ref.reduce((t, x) => t + tripsOf(x), 0) : 0;
     if (avg) { const diff = e.amount / tripsOf(e) - avg;
@@ -672,7 +684,7 @@ let histDays = 30;
 function histRow(e) {
   const isInc = e.type === 'income';
   const title = isInc ? appName(e.app) : catName(e.cat);
-  const sub = isInc ? [routeName(e.route) || 'Trip', e.trips > 1 ? `${e.trips} trips` : ''].filter(Boolean).join(' · ') : (e.note || 'Expense');
+  const sub = isInc ? (e.bonus ? 'Bonus' : [routeName(e.route) || 'Trip', e.trips > 1 ? `${e.trips} trips` : ''].filter(Boolean).join(' · ')) : (e.note || 'Expense');
   const color = isInc ? (appById(e.app)?.color || '#888') : CAT_COLOR;
   return `<button class="hRow" data-id="${e.id}"><i class="dot" style="background:${color}"></i>
     <span class="mid"><b>${esc(title)}</b><small>${esc(sub)}</small></span>
@@ -737,7 +749,7 @@ $('#calPrev').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calM
 $('#calNext').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1); renderCalendar(); };
 
 // ---------- form ----------
-let fType = 'income', fApp = null, fCat = null, fRoute = null;
+let fType = 'income', fApp = null, fCat = null, fRoute = null, fBonus = false;
 function chips(el, items, sel, onPick) {
   el.innerHTML = items.map(i => `<button type="button" data-id="${esc(i.id)}" class="${i.id === sel ? 'on' : ''}">${esc(i.name)}</button>`).join('');
   el.querySelectorAll('button').forEach(b => b.onclick = () => { onPick(b.dataset.id); el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
@@ -759,6 +771,10 @@ function drawForm() {
   $('#incomeFields').hidden = fType !== 'income';
   $('#expenseFields').hidden = fType !== 'expense';
   $('#noteWrap').hidden = fType !== 'expense';
+  // a new fare can carry a bonus; when editing a bonus on its own, the route picker is not needed
+  $('#bonusWrap').hidden = fType !== 'income' || !!$('#editId').value;
+  $('#routeWrap').hidden = fBonus;
+  $('#amountLbl').firstChild.textContent = fBonus ? 'Bonus amount (MVR)' : 'Amount (MVR)';
   chips($('#appChips'), S.apps, fApp, v => fApp = v);
   drawRouteChips();
   chips($('#catChips'), S.cats, fCat, v => fCat = v);
@@ -771,7 +787,7 @@ function resetForm() {
   fType = 'income';
   fApp = S.entries.filter(e => e.type === 'income').sort((a, b) => b.ts - a.ts)[0]?.app || S.apps[0]?.id || null;
   if (!appById(fApp)) fApp = S.apps[0]?.id || null;
-  fCat = S.cats[0]?.id || null; fRoute = null;
+  fCat = S.cats[0]?.id || null; fRoute = null; fBonus = false;
   $('#saveBtn').textContent = 'Save';
   $('#cancelEdit').hidden = $('#deleteBtn').hidden = true;
   drawForm();
@@ -782,18 +798,24 @@ function openEdit(id) {
   $('#amount').value = e.amount; $('#date').value = e.date;
   $('#note').value = e.note || '';
   if (e.type === 'income') { fApp = e.app; fRoute = e.route || null; } else { fCat = e.cat; }
+  fBonus = !!e.bonus;
   $('#saveBtn').textContent = 'Save changes';
   $('#cancelEdit').hidden = $('#deleteBtn').hidden = false;
   drawForm(); show('add');
 }
 $('#entryForm').onsubmit = ev => {
   ev.preventDefault();
-  const amount = parseFloat($('#amount').value);
-  if (!(amount > 0)) return toast('Enter an amount');
+  let amount = parseFloat($('#amount').value) || 0;
+  const id0 = $('#editId').value;
+  const bonus = fType === 'income' && !id0 ? Math.round((parseFloat($('#bonus').value) || 0) * 100) / 100 : 0;
+  if (!(amount > 0) && !(bonus > 0)) return toast(fType === 'income' && !id0 ? 'Enter an amount or a bonus' : 'Enter an amount');
   if (fType === 'income' && !fApp) return toast('Pick a ride app');
   if (fType === 'expense' && !fCat) return toast('Pick an expense type');
-  const id = $('#editId').value;
+  const id = id0;
   const prev = S.entries.find(x => x.id === id);
+  // only a bonus typed in: save it as a bonus entry on its own
+  const bonusOnly = !prev && !(amount > 0) && bonus > 0;
+  if (bonusOnly) amount = bonus;
   let autoOn = false;
   if (!prev && fType === 'income' && !S.online && ($('#date').value || today()) === today()) {
     S.online = { id: uid(), date: today(), start: Date.now() }; autoOn = true; drawShiftBtn();
@@ -804,14 +826,18 @@ $('#entryForm').onsubmit = ev => {
   };
   const sh = prev ? prev.shift : (S.online && entry.date === S.online.date ? S.online.id : null);
   if (sh) entry.shift = sh;
-  if (fType === 'income') {
+  if (fType === 'income' && (bonusOnly || prev?.bonus)) entry.bonus = true;
+  else if (fType === 'income') {
     if (fRoute) entry.route = fRoute;
     if (prev?.trips) entry.trips = prev.trips; // keep counts from older entries
     if (prev?.note) entry.note = prev.note;
   } else { entry.cat = fCat; const n = $('#note').value.trim(); if (n) entry.note = n; }
   if (prev) Object.keys(prev).forEach(k => delete prev[k]), Object.assign(prev, entry); else S.entries.push(entry);
+  // a fare with a bonus: the bonus is kept as its own entry so trips and fare averages stay true
+  if (!prev && !bonusOnly && bonus > 0) S.entries.push({ id: uid(), type: 'income', bonus: true, amount: bonus, date: entry.date, app: entry.app, ts: entry.ts + 1, ...(entry.shift ? { shift: entry.shift } : {}) });
   save();
-  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(amount)} saved` + (autoOn ? ' · you are now online' : '') : `−${fmt(amount)} saved`));
+  const got = amount + (bonusOnly ? 0 : bonus);
+  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(got)} saved` + (bonus > 0 && !bonusOnly ? ` (incl. ${fmt(bonus)} bonus)` : '') + (autoOn ? ' · you are now online' : '') : `−${fmt(amount)} saved`));
   anchor = parse(entry.date);
   resetForm(); show('home');
 };
