@@ -171,20 +171,20 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   { const old = { apps: [{ id: 'avas', name: 'Avas ride', color: '#111' }, { id: 'x1', name: 'Nala taxi', color: '#222' }, { id: 'zz', name: 'My Own App', color: '#333' }],
       entries: [{ id: 'z1', type: 'income', amount: 10, date: '2026-12-19', app: 'zz', ts: 1 }] };
     const { ctx, page } = await device(false, old);
-    ok(await page.evaluate(() => FF.S.apps.map(a => a.id).join()) === 'avas,nala', 'old app list maps to the fixed list (Avas Ride, Nala Taxi)');
+    ok(await page.evaluate(() => FF.S.apps.map(a => a.id).join()) === 'avas,nala,random', 'old app list maps to the fixed list (Avas Ride, Nala Taxi), Random Rides on');
     ok(await page.evaluate(() => FF.S.apps[0].name) === 'Avas Ride', 'app names come from the fixed list');
     await page.click('.tabs button[data-v=history]');
     ok((await page.textContent('#historyList')).includes('My Own App'), 'entries for a removed custom app keep their name');
     await page.click('.tabs button[data-v=settings]');
     ok(!(await page.$('#newApp')), 'no way to add a new ride app');
     ok(await page.isHidden('#appsEdit'), 'settings sections start collapsed');
-    ok((await page.textContent('#sv-apps')) === '2 on', 'collapsed section shows a summary');
+    ok((await page.textContent('#sv-apps')) === '3 on', 'collapsed section shows a summary');
     await page.waitForTimeout(400); await shot(page, 'settings-collapsed');
     await page.click('#fold-apps summary');
-    ok((await page.$$('#appsEdit .switch')).length === 7, 'all 7 ride apps listed with switches');
+    ok((await page.$$('#appsEdit .switch')).length === 8, 'all 8 ride apps listed with switches');
     const names = await page.$$eval('#appsEdit li span', els => els.map(e => e.textContent.trim()).join('|'));
-    ok(names === 'Avas Ride|Nala Taxi|Salhi Ride|Quick MV|Eeezap|Gaadiya App|GoRide', 'ride apps in the requested order: ' + names);
-    await page.click('#appsEdit [data-app=goride]'); await page.click('#appsEdit [data-app=nala]');
+    ok(names === 'Avas Ride|Nala Taxi|Salhi Ride|Quick MV|Eeezap|Gaadiya App|GoRide|Random Rides', 'ride apps in the requested order: ' + names);
+    await page.click('#appsEdit [data-app=goride]'); await page.click('#appsEdit [data-app=nala]'); await page.click('#appsEdit [data-app=random]');
     ok(await page.evaluate(() => FF.S.apps.map(a => a.id).join()) === 'avas,goride', 'switches turn apps on and off');
     await page.click('#appsEdit [data-app=avas]'); await page.click('#appsEdit [data-app=goride]');
     ok(await page.evaluate(() => FF.S.apps.map(a => a.id).join()) === 'goride', 'last app cannot be turned off');
@@ -239,14 +239,15 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
 
   // 11. routes grouped by start, edit mode, From × To picker
   { const { ctx, page } = await device(false, { theme: 'night', routes: [...['Malé × Malé','Malé × PH 1','Malé × PH 2','Malé × T 1','Malé × T 2','Malé × T 3','PH 1 × T 1','PH 1 × T 2','PH 1 × T 3','PH 2 × T 1','PH 2 × T 2','PH 2 × T 3','PH 1 × PH 2'].map((n, i) => ({ id: 'r' + (i + 1), name: n })), { id: 'rb', name: 'BONUS' }],
-      entries: [{ id: 'e1', type: 'income', amount: 50, date: '2026-12-19', app: 'avas', route: 'r2', ts: 1 }] });
+      entries: [{ id: 'e1', type: 'income', amount: 50, date: '2026-12-19', app: 'avas', route: 'r2', ts: 1 }, { id: 'eb', type: 'income', amount: 100, date: '2026-12-19', app: 'avas', route: 'rb', ts: 2 }] });
+    ok(await page.evaluate(() => { const e = FF.S.entries.find(x => x.id === 'eb'); return e.bonus === true && !e.route && !FF.S.routes.some(x => x.id === 'rb'); }), 'old BONUS route becomes a bonus entry and the chip is gone');
     await page.click('.tabs button[data-v=settings]'); await page.click('#fold-routes summary'); await page.waitForTimeout(300);
     const groups = await page.$$eval('#routesEdit .rfrom', els => els.map(e => e.textContent).join('|'));
-    ok(groups === 'Malé ↔|PH 1 ↔|PH 2 ↔|Other', 'routes grouped (both ways): ' + groups);
-    ok((await page.$$('#routesEdit .rchip')).length === 14, 'all 14 routes kept, including BONUS');
+    ok(groups === 'Malé ↔|PH 1 ↔|PH 2 ↔', 'routes grouped (both ways): ' + groups);
+    ok((await page.$$('#routesEdit .rchip')).length === 13, 'all 13 routes kept');
     await page.locator('#fold-routes').scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await shot(page, 'routes');
     await page.click('#routesEdit [data-route=r1]');
-    ok(await page.evaluate(() => FF.S.routes.length) === 14, 'tapping a route outside edit mode does nothing');
+    ok(await page.evaluate(() => FF.S.routes.length) === 13, 'tapping a route outside edit mode does nothing');
     await page.click('#routeEditBtn'); await page.waitForTimeout(250); await shot(page, 'routes-edit');
     await page.click('#routesEdit [data-route=r1]');
     ok(await page.evaluate(() => !FF.S.routes.some(r => r.id === 'r1')), 'edit mode removes a route');
@@ -394,6 +395,38 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok(!(await page.evaluate(() => FF.S.entries.some(e => e.id === 'hx'))) && await page.isHidden('#pop') && !(await page.$('.hRow[data-id=hx]')), 'second tap deletes the entry');
     await page.click('.hDay .hHead'); await page.waitForTimeout(150);
     ok((await page.textContent('#pop')).includes('See more'), 'tapping a day header opens the day bubble');
+    await ctx.close(); }
+
+
+  // 16. bonus box and Random Rides
+  { const { ctx, page } = await device(false, { routes: [{ id: 'r1', name: 'Malé × Malé' }] });
+    ok(await page.evaluate(() => FF.S.apps.some(a => a.id === 'random' && a.name === 'Random Rides')), 'Random Rides is switched on for existing drivers');
+    await page.click('.tabs button.fab, .tabs [data-v=add]'); await page.waitForTimeout(250);
+    ok(await page.isVisible('#bonus') && (await page.textContent('#appChips')).includes('Random Rides'), 'bonus box under amount, Random Rides chip');
+    await page.click('#appChips [data-id=avas]'); await page.click('#routeChips [data-id=r1]');
+    await page.fill('#amount', '60'); await page.fill('#bonus', '25'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    const es = await page.evaluate(() => FF.S.entries.map(e => ({ a: e.amount, b: !!e.bonus, r: e.route || '', app: e.app })));
+    ok(es.length === 2 && es.some(e => e.a === 60 && !e.b && e.r === 'r1') && es.some(e => e.a === 25 && e.b && !e.r && e.app === 'avas'), 'fare + bonus saves the fare and a separate bonus: ' + JSON.stringify(es));
+    ok((await page.textContent('#incTotal')) === '85.00' && (await page.textContent('#tripTotal')) === '1', 'income includes the bonus, trips do not count it');
+    ok((await page.textContent('#bento')).includes('60.00'), 'avg per trip leaves the bonus out');
+    await page.click('.tabs [data-v=add]'); await page.waitForTimeout(200);
+    await page.click('#appChips [data-id=random]'); await page.fill('#bonus', '40'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => FF.S.entries.filter(e => e.bonus).length === 2 && FF.S.entries.length === 3), 'a bonus on its own saves without a fare');
+    await page.click('.tabs [data-v=add]'); await page.waitForTimeout(200);
+    await page.click('#appChips [data-id=random]'); await page.click('#routeChips [data-id=r1]'); await page.fill('#amount', '35'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => FF.S.entries.some(e => e.app === 'random' && e.amount === 35 && !e.bonus)), 'Random Rides fare saves');
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(250);
+    ok((await page.textContent('#historyList')).includes('Bonus') && (await page.textContent('#historyList')).includes('Random Rides'), 'history labels bonuses and Random Rides');
+    const bid = await page.evaluate(() => FF.S.entries.find(e => e.bonus && e.amount === 25).id);
+    await page.click(`.hRow[data-id="${bid}"]`); await page.waitForTimeout(150); await page.click('#popEdit'); await page.waitForTimeout(200);
+    ok(await page.isHidden('#routeWrap') && await page.isHidden('#bonusWrap') && (await page.textContent('#amountLbl')).includes('Bonus amount'), 'editing a bonus hides routes and shows it as a bonus');
+    await page.fill('#amount', '30'); await page.click('#saveBtn'); await page.waitForTimeout(250);
+    ok(await page.evaluate(id => { const e = FF.S.entries.find(x => x.id === id); return e.bonus && e.amount === 30; }, bid), 'edited bonus stays a bonus');
+    await page.click('.tabs [data-v=add]'); await page.waitForTimeout(200);
+    await page.click('#saveBtn'); await page.waitForTimeout(150);
+    ok(await page.evaluate(() => FF.S.entries.length === 4), 'empty form does not save');
+    await page.click('#appChips [data-id=avas]'); await page.fill('#amount', ''); await page.fill('#bonus', '');
+    await shot(page, 'bonus-form');
     await ctx.close(); }
 
 

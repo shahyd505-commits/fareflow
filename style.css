@@ -471,3 +471,5 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 /* signature: Audiowide (SIL Open Font License), subset to the letters of "App by Shadow" */
 @font-face{font-family:'FF Sig';src:url(vendor/audiowide-sig.ttf) format('truetype');font-display:swap}
 .sig{font-family:'FF Sig',system-ui,sans-serif;text-align:center;font-size:21px;color:var(--tabOn,var(--brand));margin:2px 0 8px;letter-spacing:.02em}
+#bonus{font-weight:650}
+#bonus::-webkit-inner-spin-button,#bonus::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
