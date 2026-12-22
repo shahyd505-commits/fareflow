@@ -9,6 +9,10 @@ Web releases reach it by themselves. A new APK is only needed when something in 
 
 The app keeps its own storage. A driver signs in once and their entries sync from their account.
 
+## Test
+
+Every push that changes this folder builds the app and tries it on an Android 16 emulator (`test/device-test.js`, run by `.github/workflows/android.yml`).
+
 ## Build
 
 Needs JDK 17 or newer, Gradle 8.14 and the Android SDK (platform 36, build tools 36).

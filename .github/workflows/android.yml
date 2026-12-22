@@ -42,9 +42,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: screenshots }
-      - name: Show screenshots in the log
-        if: always()
-        run: |
-          sudo apt-get install -y imagemagick >/dev/null 2>&1
-          montage screenshots/*.png -tile 5x -geometry 330x+8+8 -background gray /tmp/m.jpg && convert /tmp/m.jpg -quality 55 /tmp/m.jpg
-          echo SHOTS-BEGIN; base64 -w 200 /tmp/m.jpg; echo SHOTS-END
