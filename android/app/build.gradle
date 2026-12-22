@@ -27,10 +27,12 @@ android {
     }
 
     buildTypes {
-        release {
+        configureEach { // the same for debug, so the tests run the code that ships
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+        release {
             if (signingFile.exists()) signingConfig signingConfigs.release
         }
     }
