@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FareFlow</string>
+    <string name="offline_title">No connection</string>
+    <string name="offline_text">FareFlow needs the internet the first time you open it. After that it works offline.</string>
+    <string name="retry">Try again</string>
+    <string name="choose_photo">Choose a photo</string>
+    <string name="choose_file">Choose a file</string>
+    <string name="no_app">No app on this phone can open that</string>
+    <string name="saved">%1$s saved to Downloads</string>
+    <string name="save_failed">The file could not be saved</string>
+</resources>

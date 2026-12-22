@@ -1,0 +1,47 @@
+plugins { id 'com.android.application' }
+
+// The signing key is never committed. android/signing.properties points to it (see android/README.md).
+def signing = new Properties()
+def signingFile = rootProject.file('signing.properties')
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace 'mv.fareflow.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'mv.fareflow.app' // permanent: changing it makes a different app
+        minSdk 24
+        targetSdk 36
+        versionCode 1     // raise by 1 for every APK or Play upload
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        if (signingFile.exists()) release {
+            storeFile file(signing.storeFile)
+            storePassword signing.storePassword
+            keyAlias signing.keyAlias
+            keyPassword signing.keyPassword
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (signingFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.16.0'
+    implementation 'androidx.webkit:webkit:1.14.0'
+}
