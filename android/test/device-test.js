@@ -49,7 +49,7 @@ const launch = () => adb('shell', `am start -W -n ${APP}/.MainActivity`);
   ok(/fareflow-backup-.*\.json/.test(adb('shell', 'ls /sdcard/Download')), 'backup lands in Downloads');
   ok(adb('shell', 'cat /sdcard/Download/fareflow-backup-*.json').includes('"app": "FareFlow"'), 'backup has the data');
   await js('(() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([new Uint8Array([0, 255, 128, 10])], { type: "application/pdf" })); a.download = "bytes.pdf"; document.body.append(a); a.click(); })()'); await sleep(2000);
-  ok(/^0+ +00 ff 80 0a/m.test(adb('shell', 'xxd -g1 /sdcard/Download/bytes.pdf')), 'pictures and PDFs are saved byte for byte');
+  ok(/^0+: 00 ff 80 0a\s/m.test(adb('shell', 'xxd -g1 /sdcard/Download/bytes.pdf')), 'pictures and PDFs are saved byte for byte');
   await js('navigator.share({ files: [new File([new Uint8Array([1, 2])], "Invoice INV-0001.pdf", { type: "application/pdf" })] })'); await sleep(3000); await shot('4b-share');
   ok(!front(), 'share menu opens'); await back(); await sleep(1000); if (!front()) launch(); await sleep(1000);
   await js('document.documentElement.dataset.theme = "night"; FF.show("home")'); await sleep(800); await shot('5-night');
