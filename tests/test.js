@@ -466,6 +466,37 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok((await page.textContent('#rContent')).includes('Fare per hour'), 'day report has an hourly section');
     await ctx.close(); }
 
+  // 18. pre-order trip
+  { const { ctx, page } = await device(false, { routes: [{ id: 'r1', name: 'Malé × T 1' }] });
+    const add = async () => { await page.click('.tabs [data-v=add]'); await page.waitForTimeout(200); };
+    await add(); await page.click('#tripSeg [data-k=preorder]');
+    ok(await page.isVisible('#amount') && await page.isVisible('#bonus') && await page.isVisible('#routeChips') && await page.isHidden('#hourlyFields') && (await page.textContent('#appChips')).includes('Random Rides'), 'pre-order asks for fare, bonus, ride app or Random Rides, and route');
+    await page.click('#appChips [data-id=random]'); await page.click('#routeChips [data-id=r1]'); await page.fill('#amount', '100'); await page.fill('#bonus', '20');
+    await shot(page, 'preorder-form');
+    await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => FF.S.entries.length === 2 && FF.S.entries.every(e => e.preorder && e.app === 'random') && FF.S.entries.some(e => e.bonus && e.amount === 20) && FF.S.entries.some(e => !e.bonus && e.route === 'r1')), 'saves the fare and bonus as pre-order');
+    ok((await page.textContent('#preCard')).includes('1 trip') && (await page.textContent('#preCard')).includes('120.00') && (await page.textContent('#perApp')).includes('120.00') && await page.isHidden('#hourlySect'), 'dashboard shows the pre-order card and still credits the app');
+    await page.evaluate(() => document.querySelector('#preSect').scrollIntoView({ block: 'center' })); await shot(page, 'preorder-home');
+    await page.click('#preCard .appRow'); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('Random Rides'), 'pre-order bubble names where it came from');
+    await add();
+    ok(await page.$eval('#tripSeg .on', b => b.dataset.k) === 'regular', 'next entry starts on a regular trip');
+    await page.fill('#amount', '50'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => !FF.S.entries.find(e => e.amount === 50).preorder), 'regular trip is not marked');
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    const id = await page.evaluate(() => FF.S.entries.find(e => e.amount === 100).id), bid = await page.evaluate(() => FF.S.entries.find(e => e.bonus).id);
+    ok((await page.textContent(`.hRow[data-id="${id}"]`)).includes('Pre-order · Malé × T 1'), 'history labels it');
+    const edit = async i => { await page.click(`.hRow[data-id="${i}"]`); await page.click('#popEdit'); await page.waitForTimeout(200); };
+    await edit(bid); await page.fill('#amount', '25'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(i => { const e = FF.S.entries.find(x => x.id === i); return e.bonus && e.preorder && e.amount === 25; }, bid), 'edited bonus stays a pre-order bonus');
+    await page.click('.tabs [data-v=calendar]'); await page.waitForTimeout(150); await page.click('#calGrid .today'); await page.click('#popMore'); await page.waitForTimeout(150);
+    ok((await page.textContent('#rContent')).includes('Pre-order trips'), 'day report has a pre-order section');
+    await page.click('#rClose'); await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    await edit(id); ok(await page.$eval('#tripSeg .on', b => b.dataset.k) === 'preorder', 'edit opens as pre-order');
+    await page.click('#tripSeg [data-k=regular]'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(i => !FF.S.entries.find(x => x.id === i).preorder, id), 'a trip can be switched back to regular');
+    await ctx.close(); }
+
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
 
