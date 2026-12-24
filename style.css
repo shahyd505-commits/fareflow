@@ -491,3 +491,25 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 .hourlyFare b{font-size:20px;font-weight:750;letter-spacing:-.4px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #hourlyCard .av svg,#preCard .av svg{width:16px;height:16px}
 #hourlyCard .appRow,#preCard .appRow{padding-top:0;padding-bottom:0}
+
+/* ---------- bills (bills.js) ---------- */
+#billForm .lbl{font-weight:600;font-size:11.5px;margin:16px 0 6px}
+#billForm .bHint{margin:8px 2px 0}
+input[type=time]{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;color:var(--ink);min-height:44px;outline:none}
+.bTwo{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.bTwo input{min-width:0}
+.bRides{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:0 12px}
+.bRide{border-bottom:1px solid var(--line)}
+.bRide:last-child{border-bottom:0}
+.bPick{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;padding:10px 0;text-align:left}
+.bPick i{width:20px;height:20px;border-radius:7px;border:2px solid var(--muted);flex:none;position:relative}
+.bPick.on i{background:var(--brand);border-color:var(--brand)}
+.bPick.on i::after{content:"";position:absolute;left:5px;top:1px;width:4px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.bPick span{flex:1;min-width:0}
+.bPick b{display:block;font-size:13px;font-weight:650}
+.bPick small{display:block;color:var(--muted);font-size:11.5px}
+.bPick em{font-style:normal;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+.bRide .link{display:block;margin:-6px 0 6px 27px;color:var(--brand)}
+[data-theme=night] .bRide .link{color:var(--tabOn)}
+.bSum{margin-top:12px;font-size:14px}
+.bPages canvas{display:block;width:100%;height:auto;margin:0 auto 12px;border-radius:14px;border:1px solid var(--line)}

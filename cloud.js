@@ -13,7 +13,7 @@ const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
 const EMAIL_DOMAIN = 'fareflow.internal'; // logins are mobile numbers; this domain never receives mail
 const BUCKET = 'vehicle-photos';
 const PROFILE_KEY = 'fareflow.profile';
-const SET_KEYS = ['apps', 'cats', 'routes', 'weekStart', 'theme', 'goals', 'online', 'seen'];
+const SET_KEYS = ['apps', 'cats', 'routes', 'weekStart', 'theme', 'goals', 'online', 'seen', 'billing'];
 const PAGE = 1000;
 
 const $ = s => document.querySelector(s);

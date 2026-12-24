@@ -45,6 +45,7 @@ const defaults = () => ({
   weekStart: 0,
   theme: 'lagoon',
   goals: { day: 0, week: 0, month: 0 },
+  billing: {},     // bills.js: last receipt (R) and invoice (I) numbers, and the bank account shown on unpaid bills
   shifts: [],      // finished shifts: { id, date (work day = day it started), start, end } in ms
   online: null,    // active shift: { id, date, start }
   lastBackup: null,
@@ -714,9 +715,12 @@ function entryBubble(el) {
     body += kv(`${esc(title)} this month`, `${fmt(sumOf(monthCat))} <em>${monthCat.length}×</em>`);
     if (day.I) body += kv('Of the day\'s income', `${pct(e.amount, day.I)}%`);
   }
+  const bills = window.FFBills?.canBill(e) ? window.FFBills : null;
+  if (e.bill && bills) body += kv('Bill', bills.label(e));
   if (e.note) body += `<p class="pTxt">“${esc(e.note)}”</p>`;
   openPop(el, head(esc(title), `${isInc ? "+" : "−"}${fmt(e.amount)}`).replace("<span>", `<span class="${isInc ? "pos" : "neg"}">`) + body
-    + `<div class="pBtns"><button type="button" class="pLink" id="popEdit">Edit</button><button type="button" class="pLink pDel" id="popDel">Delete</button></div>`);
+    + `<div class="pBtns">${bills ? '<button type="button" class="pLink" id="popBill">Bill</button>' : ''}<button type="button" class="pLink" id="popEdit">Edit</button><button type="button" class="pLink pDel" id="popDel">Delete</button></div>`);
+  if (bills) $('#popBill').onclick = () => { closePop(); bills.open(e.id); };
   $('#popEdit').onclick = () => { closePop(); openEdit(e.id); };
   $('#popDel').onclick = ev => {
     const b = ev.currentTarget;
@@ -902,6 +906,7 @@ $('#entryForm').onsubmit = ev => {
   const sh = prev ? prev.shift : (S.online && entry.date === S.online.date ? S.online.id : null);
   if (sh) entry.shift = sh;
   if (pre) entry.preorder = true;
+  if (prev?.bill && fType === 'income') entry.bill = prev.bill;
   if (fType === 'income' && (bonusOnly || prev?.bonus)) entry.bonus = true;
   else if (h) { entry.rate = h.rate; entry.mins = h.mins; if (prev?.note) entry.note = prev.note; }
   else if (fType === 'income') {
@@ -1037,7 +1042,7 @@ $('#importFile').onchange = ev => {
     const d = JSON.parse(t);
     if (!Array.isArray(d.entries) || !Array.isArray(d.apps) || !Array.isArray(d.cats)) throw new Error('bad');
     if (!confirm(`Restore ${d.entries.length} entries from this backup? This replaces what is on this phone now.`)) return;
-    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, shifts: Array.isArray(d.shifts) ? d.shifts : [], online: d.online || null, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
+    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, billing: d.billing || S.billing || {}, shifts: Array.isArray(d.shifts) ? d.shifts : [], online: d.online || null, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
     normalizeApps(); save(); applyTheme(); renderSettings(); toast('Backup restored');
   }).catch(() => toast('That file is not a FareFlow backup')).finally(() => ev.target.value = '');
 };
@@ -1058,6 +1063,8 @@ window.FF = {
   // Replace all data (after sign-in or sign-out). Does not trigger a sync.
   setState(next) { S = Object.assign(defaults(), next); normalizeApps(); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
   persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline,
+  // for bills.js
+  save, fmt, dur, iso, parse, addDays, nice, routeName, splitRoute, isHourly, openReport, closeReport, THEMES, TERMINALS,
 };
 
 // ---------- ride cycle reminder ----------

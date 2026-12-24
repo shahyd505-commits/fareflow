@@ -497,6 +497,54 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok(await page.evaluate(i => !FF.S.entries.find(x => x.id === i).preorder, id), 'a trip can be switched back to regular');
     await ctx.close(); }
 
+  // 19. bills: receipt picture and PDF invoice
+  { const seedB = { routes: [{ id: 'r1', name: 'Malé × T 1' }], shifts: [{ id: 's1', date: '2026-12-20', start: new Date(2026, 11, 20, 16).getTime(), end: new Date(2026, 11, 21, 5).getTime() }], entries: [
+      { id: 'reg', type: 'income', amount: 80, app: 'avas', route: 'r1', date: '2026-12-20', shift: 's1', ts: new Date(2026, 11, 21, 1, 15).getTime() },
+      { id: 'hr', type: 'income', amount: 525, rate: 150, mins: 210, app: 'hourly', date: '2026-12-20', shift: 's1', ts: new Date(2026, 11, 20, 20).getTime() },
+      { id: 'pre', type: 'income', amount: 100, app: 'random', preorder: true, date: '2026-12-20', shift: 's1', ts: new Date(2026, 11, 20, 22).getTime() },
+      { id: 'bon', type: 'income', bonus: true, amount: 10, app: 'avas', date: '2026-12-20', ts: new Date(2026, 11, 20, 23).getTime() },
+      { id: 'exp', type: 'expense', amount: 40, cat: 'fuel', date: '2026-12-20', ts: new Date(2026, 11, 20, 23, 5).getTime() }] };
+    const { ctx, page } = await device(false, seedB);
+    await page.evaluate(() => localStorage.setItem('fareflow.profile', JSON.stringify({ full_name: 'Ahmed Ali', mobile: '+9607771234', vehicle_number: 'P-1234', vehicle_model: 'Toyota Axio', vehicle_color: 'White' })));
+    const bill = id => page.evaluate(i => FF.S.entries.find(e => e.id === i).bill, id);
+    const tap = async id => { if (await page.isVisible('#report')) await page.click('#rClose'); await page.click('.tabs [data-v=history]'); await page.click(`.hRow[data-id="${id}"]`); await page.waitForTimeout(150); };
+    const saveFile = async () => { const [d] = await Promise.all([page.waitForEvent('download'), page.click('#bSave')]); const f = path.join(OUT, d.suggestedFilename()); await d.saveAs(f); return [d.suggestedFilename(), fs.readFileSync(f)]; };
+    await tap('exp'); ok(!(await page.$('#popBill')), 'expenses have no Bill button');
+    await tap('bon'); ok(!(await page.$('#popBill')), 'bonuses have no Bill button');
+    await tap('reg'); await page.click('#popBill');
+    ok(await page.inputValue('#bDate') === '2026-12-21' && await page.inputValue('#bTime') === '01:15', 'a ride after midnight is billed on its real date');
+    await page.click('#bDir [data-rev="1"]'); await page.fill('#bCust', 'Aishath <b>'); await shot(page, 'bill-form'); await page.click('#billForm .primary'); await page.waitForSelector('#bPages canvas');
+    let b = await bill('reg'); ok(b.k === 'R' && b.no === 1 && b.rev && b.pay === 'cash' && b.cust === 'Aishath <b>', 'receipt is kept with the ride, with the chosen direction');
+    await shot(page, 'bill-receipt');
+    let [n1, f1] = await saveFile(); ok(n1 === 'Receipt FF-0001.png' && f1.readUInt32BE(0) === 0x89504e47, 'receipt saves as a picture');
+    await tap('reg'); ok((await page.textContent('#pop')).includes('FF-0001'), 'ride shows its receipt number'); await page.click('#popBill'); await page.waitForSelector('#bPages canvas');
+    ok((await page.textContent('#rSub')).includes('FF-0001'), 'opening it again shows the same receipt');
+    await tap('reg'); await page.click('#popEdit'); await page.fill('#amount', '90'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok((await bill('reg')).no === 1, 'editing the ride keeps its receipt');
+    await tap('hr'); await page.click('#popBill'); ok(!(await page.$('#bDir')), 'hourly trip asks for no direction');
+    await page.click('#billKind [data-k=I]'); await page.click('#billForm .primary'); ok(!(await bill('hr')), 'invoice needs a customer name');
+    await page.fill('#bCust', 'Coral Guest House'); await page.fill('#bAddr', 'Malé'); await page.click('#bPay [data-pay=due]'); await page.fill('#bAccName', 'Ahmed Ali'); await page.fill('#bAccNo', '7700000000000');
+    await page.click('#bMore'); ok(await page.$$eval('[data-pick]', x => x.map(y => y.dataset.pick).join()) === 'pre', 'only rides without a bill can be added');
+    await page.click('[data-pick=pre]'); ok((await page.textContent('.bSum')).includes('625.00'), 'invoice adds up the rides'); await shot(page, 'bill-invoice-form');
+    await page.click('#billForm .primary'); await page.waitForSelector('#bPages canvas'); await shot(page, 'bill-invoice');
+    b = await bill('pre'); ok(b.k === 'I' && b.no === 1 && b.pay === 'due' && (await bill('hr')).no === 1, 'both rides are on invoice 1');
+    let [n2, f2] = await saveFile(); ok(n2 === 'Invoice INV-0001.pdf' && f2.subarray(0, 8).toString() === '%PDF-1.4', 'invoice saves as a PDF');
+    await page.click('#bEdit'); await page.click('#bPay [data-pay=bank]'); await page.click('[data-pick=pre]'); await page.click('#billForm .primary'); await page.waitForSelector('#bPages canvas');
+    ok(!(await bill('pre')) && (await bill('hr')).pay === 'bank' && (await bill('hr')).no === 1, 'invoice can be marked paid and a ride taken off, same number');
+    await page.evaluate(() => { FF.S.entries = FF.S.entries.filter(e => e.id !== 'reg'); FF.save(); });
+    await tap('pre'); await page.click('#popBill'); await page.fill('#bTrip', 'Malé to Villimalé'); await page.click('#billForm .primary'); await page.waitForSelector('#bPages canvas');
+    b = await bill('pre'); ok(b.no === 2 && b.trip === 'Malé to Villimalé', 'a deleted ride\'s receipt number is not used again');
+    // many rides run over several pages
+    await page.evaluate(() => { for (let i = 0; i < 30; i++) FF.S.entries.push({ id: 'm' + i, type: 'income', amount: 60 + i, app: 'avas', route: 'r1', date: '2026-12-10', ts: 1.7655e12 + i, bill: { k: 'I', no: 9, cust: 'Long list', pay: 'cash', issued: '2026-12-21', date: '2026-12-10' } }); FF.save(); FF.refresh(); });
+    await tap('m0'); await page.click('#popBill'); await page.waitForSelector('#bPages canvas');
+    const [, f3] = await saveFile(); ok(await page.$$eval('#bPages canvas', x => x.length) === 3 && f3.toString('latin1').includes('/Count 3'), 'long invoice gets more pages');
+    // sharing
+    await page.evaluate(() => { navigator.canShare = () => true; navigator.share = async d => { window.shared = d.files[0].name; }; });
+    await tap('hr'); await page.click('#popBill'); await page.click('#bShare'); await page.waitForTimeout(100); ok(await page.evaluate(() => window.shared) === 'Invoice INV-0001.pdf', 'Share sends the file');
+    await page.evaluate(() => { window.FareFlowAndroid = {}; });
+    await tap('hr'); await page.click('#popBill'); await page.waitForSelector('#bText, #bSave'); ok(await page.isVisible('#bText') && !(await page.$('#bSave')), 'first Android app version offers a text message instead');
+    await ctx.close(); }
+
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
 
