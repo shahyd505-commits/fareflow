@@ -3,7 +3,7 @@
 A small Android app that shows the live web app (https://shahyd505-commits.github.io/fareflow/).
 Web releases reach it by themselves. A new APK is only needed when something in this folder changes.
 
-- `MainActivity.java`: the web view, splash and "no connection" screen, photo picker and camera, saving to Downloads, back button.
+- `MainActivity.java`: the web view, splash and "no connection" screen, photo picker and camera, saving to Downloads, share menu, back button.
 - `assets/bridge.js`: adapts the page to the phone. It relies on ids in the web files, so check it if those are renamed.
 - App id: `mv.fareflow.app`. It is permanent, on phones and on Google Play.
 

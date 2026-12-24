@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -49,10 +50,10 @@ import androidx.webkit.WebViewFeature;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Locale;
 
@@ -74,7 +75,7 @@ public class MainActivity extends Activity {
 
     private ValueCallback<Uri[]> fileCallback;
     private File cameraFile;
-    private String pendingSave;
+    private byte[] pendingSave;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -117,7 +118,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(100); // same text size as the web app
-        s.setUserAgentString(s.getUserAgentString() + " FareFlowAndroid/1");
+        s.setUserAgentString(s.getUserAgentString() + " FareFlowAndroid/1.1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.addJavascriptInterface(new Bridge(), "FareFlowAndroid");
         bridgeAtStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
@@ -292,9 +293,31 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Opens the phone's share menu (WhatsApp, Viber, email...) with a bill. */
+        @JavascriptInterface
+        public void shareFile(String name, String mime, String base64) {
+            try {
+                File dir = new File(getCacheDir(), "bills");
+                dir.mkdirs();
+                File[] old = dir.listFiles();
+                // Earlier bills may still be uploading in the other app, so only clear out yesterday's.
+                if (old != null) for (File f : old) if (f.lastModified() < System.currentTimeMillis() - 86400000L) f.delete();
+                File file = new File(dir, name.replaceAll("[^A-Za-z0-9 ._-]", "_"));
+                try (OutputStream o = new FileOutputStream(file)) { o.write(Base64.decode(base64, Base64.DEFAULT)); }
+                Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", file);
+                Intent send = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, u)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri("", u)); // carries the read permission through the chooser
+                runOnUiThread(() -> open(Intent.createChooser(send, null)));
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> toast(R.string.share_failed));
+            }
+        }
+
         /** Saves an exported file to Downloads. */
         @JavascriptInterface
-        public void saveFile(String name, String mime, String text) {
+        public void saveFile(String name, String mime, String base64) {
+            byte[] data = Base64.decode(base64, Base64.DEFAULT);
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
@@ -304,7 +327,7 @@ public class MainActivity extends Activity {
                 try {
                     u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                     if (u == null) throw new IOException("no row");
-                    write(u, text);
+                    write(u, data);
                     runOnUiThread(() -> Toast.makeText(MainActivity.this, getString(R.string.saved, name), Toast.LENGTH_LONG).show());
                     return;
                 } catch (IOException | RuntimeException e) {
@@ -313,7 +336,7 @@ public class MainActivity extends Activity {
                 }
             }
             runOnUiThread(() -> {
-                pendingSave = text;
+                pendingSave = data;
                 try {
                     startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name), SAVE_FILE);
@@ -324,10 +347,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void write(Uri to, String text) throws IOException {
+    private void write(Uri to, byte[] data) throws IOException {
         try (OutputStream o = getContentResolver().openOutputStream(to)) {
             if (o == null) throw new IOException("no stream");
-            o.write(text.getBytes(StandardCharsets.UTF_8));
+            o.write(data);
         }
     }
 

@@ -41,8 +41,19 @@
     const a = ev.target.closest?.('a[download]');
     if (!a || !a.href.startsWith('blob:')) return;
     ev.preventDefault();
-    fetch(a.href).then(r => r.blob()).then(async b => phone.saveFile(a.download, b.type || 'text/plain', await b.text()));
+    fetch(a.href).then(r => r.blob()).then(async b => phone.saveFile(a.download, b.type || 'text/plain', await base64(b)));
   }, true);
+  const base64 = blob => new Promise((ok, no) => {
+    const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob);
+  });
+
+  // Web views have no share menu of their own. Give the page the standard one for a single file.
+  navigator.canShare = d => d?.files?.length === 1;
+  navigator.share = async d => {
+    if (!navigator.canShare(d)) throw new TypeError('Only one file can be shared');
+    const f = d.files[0];
+    phone.shareFile(f.name, f.type, await base64(f));
+  };
 
   window.FFAndroid = {
     setInsets,
