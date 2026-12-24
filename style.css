@@ -473,3 +473,21 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 .sig{font-family:'FF Sig',system-ui,sans-serif;text-align:center;font-size:21px;color:var(--tabOn,var(--brand));margin:2px 0 8px;letter-spacing:.02em}
 #bonus{font-weight:650}
 #bonus::-webkit-inner-spin-button,#bonus::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+
+/* hourly trip on the fare form */
+#tripSeg{margin-top:10px}
+#tripSeg[hidden],form label[hidden]{display:none}
+#rate{font-size:20px;font-weight:700;min-height:50px}
+#hourlyFields .lbl{font-weight:600;font-size:11.5px;margin:14px 0 6px}
+.timeRow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.timeRow label{position:relative;margin:0}
+.timeRow label input{margin:0;padding-right:72px;font-size:20px;font-weight:700;min-height:50px}
+.timeRow label span{position:absolute;right:13px;top:50%;transform:translateY(-50%);font-size:12.5px;pointer-events:none}
+#hourlyFields input::-webkit-inner-spin-button,#hourlyFields input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.hourlyFare{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--brand2) 16%,var(--card));border:1px solid color-mix(in srgb,var(--brand2) 45%,var(--line))}
+.hourlyFare[hidden]{display:none}
+.hourlyFare small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
+.hourlyFare span{font-size:12.5px;font-weight:600}
+.hourlyFare b{font-size:20px;font-weight:750;letter-spacing:-.4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#hourlyCard .av svg,#preCard .av svg{width:16px;height:16px}
+#hourlyCard .appRow,#preCard .appRow{padding-top:0;padding-bottom:0}

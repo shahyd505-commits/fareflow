@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.9.0">
+<link rel="stylesheet" href="style.css?v=3.10.0">
 </head>
 <body>
 <header class="top">
@@ -61,6 +61,16 @@
     <div class="sect"><h2>Ride apps</h2></div>
     <div class="card" id="perApp"></div>
 
+    <div id="hourlySect" hidden>
+      <div class="sect"><h2>Hourly trips</h2></div>
+      <div class="card" id="hourlyCard"></div>
+    </div>
+
+    <div id="preSect" hidden>
+      <div class="sect"><h2>Pre-order trips</h2></div>
+      <div class="card" id="preCard"></div>
+    </div>
+
     <div class="sect"><h2>Top routes</h2></div>
     <div class="card" id="perRoute"></div>
 
@@ -95,6 +105,23 @@
         <button type="button" data-t="expense" class="exp">Expense</button>
       </div>
 
+      <div class="seg" id="tripSeg">
+        <button type="button" data-k="regular" class="on">Regular trip</button>
+        <button type="button" data-k="hourly">Hourly trip</button>
+        <button type="button" data-k="preorder">Pre-order trip</button>
+      </div>
+
+      <div id="hourlyFields" hidden>
+        <label>Hourly rate (MVR)
+          <input id="rate" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+        </label>
+        <div class="lbl">Time taken</div>
+        <div class="timeRow">
+          <label><input id="hrs" type="number" inputmode="numeric" step="1" min="0" placeholder="0" aria-label="Hours"><span>hours</span></label>
+          <label><input id="mins" type="number" inputmode="numeric" step="1" min="0" placeholder="0" aria-label="Minutes"><span>minutes</span></label>
+        </div>
+      </div>
+
       <label id="amountLbl">Amount (MVR)
         <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
       </label>
@@ -102,6 +129,8 @@
       <label id="bonusWrap">Bonus (MVR, optional)
         <input id="bonus" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
       </label>
+
+      <div id="hourlyFare" class="hourlyFare" aria-live="polite"></div>
 
       <label>Date
         <input id="date" type="date" required>
@@ -212,7 +241,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.9.0 · works offline</p>
+    <p class="muted center">FareFlow v3.10.0 · works offline</p>
     <p class="sig">App by Shadow</p>
   </section>
 </main>
@@ -244,9 +273,9 @@
   </div>
 </div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.9.0"></script>
-<script src="config.js?v=3.9.0"></script>
+<script src="app.js?v=3.10.0"></script>
+<script src="config.js?v=3.10.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.9.0"></script>
+<script src="cloud.js?v=3.10.0"></script>
 </body>
 </html>

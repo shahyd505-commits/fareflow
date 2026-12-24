@@ -5,12 +5,13 @@ const fs = require('fs'), path = require('path'), http = require('http');
 const makeServer = require('./server.js');
 const ROOT = process.argv[2], OUT = process.argv[3];
 const FAKE = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+const PORT = process.env.PORT || 8765; // set PORT to run copies side by side
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 const web = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
   fs.readFile(path.join(ROOT, p), (e, b) => { if (e) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' }); res.end(b); });
-}).listen(8765);
-const URL_ = 'http://localhost:8765/';
+}).listen(PORT);
+const URL_ = `http://localhost:${PORT}/`;
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -429,6 +430,72 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     await shot(page, 'bonus-form');
     await ctx.close(); }
 
+
+  // 17. hourly trip
+  { const { ctx, page } = await device(false, { routes: [{ id: 'r1', name: 'Malé × Malé' }] });
+    const add = async () => { await page.click('.tabs [data-v=add]'); await page.waitForTimeout(200); };
+    await add();
+    ok(!(await page.textContent('#appChips')).includes('Hourly') && await page.isHidden('#hourlyFields') && await page.isVisible('#amount'), 'form opens on a regular trip, hourly is not a ride app');
+    await page.click('#tripSeg [data-k=hourly]');
+    ok(await page.isVisible('#rate') && await page.isHidden('#amount') && await page.isHidden('#appChips') && await page.isHidden('#routeChips') && await page.isVisible('#bonus'), 'hourly trip asks for rate, time and bonus only');
+    await page.fill('#rate', '150'); await page.click('#saveBtn'); await page.waitForTimeout(150);
+    ok(await page.evaluate(() => FF.S.entries.length === 0), 'no time taken: not saved');
+    await page.fill('#hrs', '2'); await page.fill('#mins', '20'); await page.fill('#bonus', '50');
+    ok((await page.textContent('#hourlyFare')).includes('400.00'), 'fare + bonus worked out while typing');
+    await shot(page, 'hourly-form');
+    await page.click('#saveBtn'); await page.waitForTimeout(300);
+    const es = await page.evaluate(() => FF.S.entries.map(e => ({ a: e.amount, r: e.rate, m: e.mins, b: !!e.bonus, app: e.app })));
+    ok(es.length === 2 && es.some(e => e.a === 350 && e.r === 150 && e.m === 140 && !e.b && e.app === 'hourly') && es.some(e => e.a === 50 && e.b && e.app === 'hourly'), 'saves fare and bonus: ' + JSON.stringify(es));
+    ok((await page.textContent('#hourlyCard')).includes('1 trip') && (await page.textContent('#hourlyCard')).includes('150.00 per hour') && !(await page.textContent('#perApp')).includes('Hourly') && !(await page.textContent('#perRoute')).includes('No route'), 'dashboard shows hourly trips apart from ride apps and routes');
+    await add();
+    ok(await page.isVisible('#amount') && await page.$eval('#appChips .on', b => b.dataset.id) === 'avas', 'next entry starts on a regular trip');
+    await page.fill('#amount', '60'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok((await page.textContent('#tripTotal')) === '2' && (await page.textContent('#bento')).includes('60.00') && (await page.textContent('#incTotal')) === '460.00', 'counts as a trip and income, not in the average fare');
+    await add(); await page.click('#tripSeg [data-k=hourly]');
+    ok((await page.inputValue('#rate')) === '150', 'last hourly rate is filled in');
+    await page.click('.tabs [data-v=home]'); await page.click('#hourlyCard .appRow'); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('2h 20m'), 'hourly bubble shows the time driven');
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    const id = await page.evaluate(() => FF.S.entries.find(e => e.rate).id);
+    ok((await page.textContent(`.hRow[data-id="${id}"]`)).includes('2h 20m × 150.00/h'), 'history shows time and rate');
+    await page.click(`.hRow[data-id="${id}"]`); await page.click('#popEdit'); await page.waitForTimeout(200);
+    ok((await page.inputValue('#hrs')) === '2' && (await page.inputValue('#mins')) === '20' && await page.isHidden('#bonusWrap'), 'edit fills in rate and time');
+    await page.fill('#mins', '40'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(i => { const e = FF.S.entries.find(x => x.id === i); return e.amount === 400 && e.mins === 160; }, id), 'edited time works out the fare again');
+    await page.click('.tabs [data-v=calendar]'); await page.waitForTimeout(150); await page.click('#calGrid .today'); await page.click('#popMore'); await page.waitForTimeout(150);
+    ok((await page.textContent('#rContent')).includes('Fare per hour'), 'day report has an hourly section');
+    await ctx.close(); }
+
+  // 18. pre-order trip
+  { const { ctx, page } = await device(false, { routes: [{ id: 'r1', name: 'Malé × T 1' }] });
+    const add = async () => { await page.click('.tabs [data-v=add]'); await page.waitForTimeout(200); };
+    await add(); await page.click('#tripSeg [data-k=preorder]');
+    ok(await page.isVisible('#amount') && await page.isVisible('#bonus') && await page.isVisible('#routeChips') && await page.isHidden('#hourlyFields') && (await page.textContent('#appChips')).includes('Random Rides'), 'pre-order asks for fare, bonus, ride app or Random Rides, and route');
+    await page.click('#appChips [data-id=random]'); await page.click('#routeChips [data-id=r1]'); await page.fill('#amount', '100'); await page.fill('#bonus', '20');
+    await shot(page, 'preorder-form');
+    await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => FF.S.entries.length === 2 && FF.S.entries.every(e => e.preorder && e.app === 'random') && FF.S.entries.some(e => e.bonus && e.amount === 20) && FF.S.entries.some(e => !e.bonus && e.route === 'r1')), 'saves the fare and bonus as pre-order');
+    ok((await page.textContent('#preCard')).includes('1 trip') && (await page.textContent('#preCard')).includes('120.00') && (await page.textContent('#perApp')).includes('120.00') && await page.isHidden('#hourlySect'), 'dashboard shows the pre-order card and still credits the app');
+    await page.evaluate(() => document.querySelector('#preSect').scrollIntoView({ block: 'center' })); await shot(page, 'preorder-home');
+    await page.click('#preCard .appRow'); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('Random Rides'), 'pre-order bubble names where it came from');
+    await add();
+    ok(await page.$eval('#tripSeg .on', b => b.dataset.k) === 'regular', 'next entry starts on a regular trip');
+    await page.fill('#amount', '50'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => !FF.S.entries.find(e => e.amount === 50).preorder), 'regular trip is not marked');
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    const id = await page.evaluate(() => FF.S.entries.find(e => e.amount === 100).id), bid = await page.evaluate(() => FF.S.entries.find(e => e.bonus).id);
+    ok((await page.textContent(`.hRow[data-id="${id}"]`)).includes('Pre-order · Malé × T 1'), 'history labels it');
+    const edit = async i => { await page.click(`.hRow[data-id="${i}"]`); await page.click('#popEdit'); await page.waitForTimeout(200); };
+    await edit(bid); await page.fill('#amount', '25'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(i => { const e = FF.S.entries.find(x => x.id === i); return e.bonus && e.preorder && e.amount === 25; }, bid), 'edited bonus stays a pre-order bonus');
+    await page.click('.tabs [data-v=calendar]'); await page.waitForTimeout(150); await page.click('#calGrid .today'); await page.click('#popMore'); await page.waitForTimeout(150);
+    ok((await page.textContent('#rContent')).includes('Pre-order trips'), 'day report has a pre-order section');
+    await page.click('#rClose'); await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    await edit(id); ok(await page.$eval('#tripSeg .on', b => b.dataset.k) === 'preorder', 'edit opens as pre-order');
+    await page.click('#tripSeg [data-k=regular]'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(i => !FF.S.entries.find(x => x.id === i).preorder, id), 'a trip can be switched back to regular');
+    await ctx.close(); }
 
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
