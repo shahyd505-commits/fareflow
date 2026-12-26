@@ -25,9 +25,12 @@ const timeText = t => { if (!t) return ''; const [h, m] = t.split(':').map(Numbe
 // Entries are filed under the day the shift started, but a customer needs the real date.
 // The time an entry was logged is a good guess for the ride, unless it was logged on some later day.
 function guessWhen(e) {
-  const t = new Date(e.ts), k = iso(t);
+  const t = new Date(e.ts);
+  // hourly trips know their start: the last time the clock showed it before the trip was logged
+  if (e.start) { const [h, m] = e.start.split(':'); t.setHours(+h, +m, 0, 0); if (t > e.ts) t.setDate(t.getDate() - 1); }
+  const k = iso(t);
   const near = e.ts > 1e12 && (k === e.date || (e.shift && k === iso(addDays(parse(e.date), 1))));
-  return near ? { date: k, time: `${pad(t.getHours())}:${pad(t.getMinutes())}` } : { date: e.date, time: '' };
+  return near ? { date: k, time: `${pad(t.getHours())}:${pad(t.getMinutes())}` } : { date: e.date, time: e.start || '' };
 }
 // Routes work both ways, so the bill holds which way this ride went.
 function placesOf(e, rev) {
@@ -175,7 +178,7 @@ function drawReceipt(e) {
       text(place(n), L + 24, yy, 16, { w: 700, max: M - 24 }); text(role + (t ? ` · ${t} Terminal` : ''), L + 24, yy + 18, 12, { color: GREY });
     });
   } else if (isHourly(e)) {
-    text(dur(e.mins * 60000), L, y + 26, 20, { w: 700 }); text('Time taken', L, y + 44, 12, { color: GREY });
+    text(dur(e.mins * 60000), L, y + 26, 20, { w: 700 }); text(e.start ? `${timeText(e.start)} – ${timeText(e.end)}` : 'Time taken', L, y + 44, 12, { color: GREY });
     text(fmt(e.rate), L + M / 2, y + 26, 20, { w: 700, max: M / 2 }); text('MVR per hour', L + M / 2, y + 44, 12, { color: GREY });
   } else if (extra) text(extra, L, y + 14, 15, { w: 600, max: M });
   y += mid + 6; line(L, R, y); y += 8;

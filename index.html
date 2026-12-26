@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.11.0">
+<link rel="stylesheet" href="style.css?v=3.12.0">
 </head>
 <body>
 <header class="top">
@@ -115,8 +115,12 @@
         <label>Hourly rate (MVR)
           <input id="rate" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
         </label>
-        <div class="lbl">Time taken</div>
-        <div class="timeRow">
+        <div class="timeRow clock" id="clockRow">
+          <label>Start time<input id="start" type="time"></label>
+          <label>End time<input id="end" type="time"></label>
+        </div>
+        <div class="timeRow" id="oldTimeRow" hidden>
+          <div class="lbl">Time taken</div>
           <label><input id="hrs" type="number" inputmode="numeric" step="1" min="0" placeholder="0" aria-label="Hours"><span>hours</span></label>
           <label><input id="mins" type="number" inputmode="numeric" step="1" min="0" placeholder="0" aria-label="Minutes"><span>minutes</span></label>
         </div>
@@ -241,7 +245,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.11.0 · works offline</p>
+    <p class="muted center">FareFlow v3.12.0 · works offline</p>
     <p class="sig">App by Shadow</p>
   </section>
 </main>
@@ -273,10 +277,10 @@
   </div>
 </div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.11.0"></script>
-<script src="bills.js?v=3.11.0"></script>
-<script src="config.js?v=3.11.0"></script>
+<script src="app.js?v=3.12.0"></script>
+<script src="bills.js?v=3.12.0"></script>
+<script src="config.js?v=3.12.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.11.0"></script>
+<script src="cloud.js?v=3.12.0"></script>
 </body>
 </html>

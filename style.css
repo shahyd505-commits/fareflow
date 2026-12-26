@@ -480,8 +480,13 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 #rate{font-size:20px;font-weight:700;min-height:50px}
 #hourlyFields .lbl{font-weight:600;font-size:11.5px;margin:14px 0 6px}
 .timeRow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.timeRow label{position:relative;margin:0}
+.timeRow[hidden]{display:none}
+.timeRow .lbl{grid-column:1/-1;margin-bottom:-2px!important}
+.timeRow.clock{margin-top:14px}
+.timeRow label{position:relative;margin:0;min-width:0}
 .timeRow label input{margin:0;padding-right:72px;font-size:20px;font-weight:700;min-height:50px}
+.timeRow.clock label input{margin-top:6px;padding:10px 12px;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;color:var(--ink);outline:none;-webkit-appearance:none;appearance:none;text-align:left}
+.timeRow.clock input::-webkit-date-and-time-value{text-align:left}
 .timeRow label span{position:absolute;right:13px;top:50%;transform:translateY(-50%);font-size:12.5px;pointer-events:none}
 #hourlyFields input::-webkit-inner-spin-button,#hourlyFields input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .hourlyFare{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--brand2) 16%,var(--card));border:1px solid color-mix(in srgb,var(--brand2) 45%,var(--line))}
