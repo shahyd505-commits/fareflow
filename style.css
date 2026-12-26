@@ -518,3 +518,5 @@ input[type=time]{background:var(--card);border:1px solid var(--line);border-radi
 [data-theme=night] .bRide .link{color:var(--tabOn)}
 .bSum{margin-top:12px;font-size:14px}
 .bPages canvas{display:block;width:100%;height:auto;margin:0 auto 12px;border-radius:14px;border:1px solid var(--line)}
+.dateHint{display:block;margin-top:6px;font-size:12px;font-weight:600;color:var(--tabOn,var(--brand))}
+.dateHint[hidden]{display:none}

@@ -138,6 +138,17 @@ function workDay() {
   if (last && Date.now() - last.end < 6 * 3600000) return last.date;
   return today();
 }
+// When an entry happened, in ms. ts is when it was logged, which only says when it happened if that was
+// on its own day, or after midnight in the same shift. Logged later for a past date: 0 (time not known),
+// except for hourly trips, which carry their own start time.
+function happenedAt(e) {
+  const [h, m] = (e.start || '').split(':'), t = new Date(e.ts);
+  if (e.start) { t.setHours(+h, +m, 0, 0); if (t > e.ts) t.setDate(t.getDate() - 1); }
+  const k = iso(t);
+  if (e.ts > 1e12 && (k === e.date || (e.shift && k === iso(addDays(parse(e.date), 1))))) return +t;
+  return e.start ? parse(e.date).setHours(+h, +m, 0, 0) : 0;
+}
+const byTime = (a, b) => (happenedAt(b) || b.ts) - (happenedAt(a) || a.ts) || b.ts - a.ts; // newest first
 const hm = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`; };
 const shiftsOn = (lo, hi) => [...S.shifts, ...(S.online ? [{ ...S.online, end: null }] : [])].filter(x => x.date >= lo && x.date <= hi);
@@ -316,7 +327,7 @@ function renderHome() {
     tile('c1', 'trip', fareAvg ? fmt(fareAvg) : '–', 'avg per trip', 'avg') +
     tile('c2', 'margin', I ? Math.round(N / I * 100) + '%' : '–', 'profit margin', 'margin') +
     tile('c3', 'route', rr.length ? esc(rr[0][0]) : '–', rr.length ? `top route · ${rr[0][1][0]} trip${rr[0][1][0] > 1 ? 's' : ''}` : 'top route', 'routes') +
-    (hrs >= 0.1 ? tile('c4', 'clock', fmt(I / hrs), `per hour · ${dur(ms)} online`, 'hours') : tile('c4', 'star', best[0], esc(best[1]), 'best'));
+    (hrs >= 0.1 ? tile('c4', 'clock', fmt(stats(lo, hi).perH), `per hour · ${dur(ms)} online`, 'hours') : tile('c4', 'star', best[0], esc(best[1]), 'best'));
 
   // per app: income and trips only (expenses are not split by app)
   const ids = [...new Set([...S.apps.map(a => a.id), ...notHourly(inc).map(e => e.app).filter(Boolean)])];
@@ -365,7 +376,7 @@ function renderHome() {
       <div class="legend">${cr.map(([c, v], i) => `<div data-tip="cat" data-arg="${esc(c)}" role="button" tabindex="0"><i class="dot" style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i><span>${esc(catName(c))}</span><b>${fmt(v)}</b><em>${Math.round(v / E * 100)}%</em></div>`).join('')}</div></div>`;
   } else $('#perCat').innerHTML = '<div class="emptyMini">No expenses in this period.</div>';
 
-  const recent = [...list].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).slice(0, 8);
+  const recent = [...list].sort((a, b) => b.date.localeCompare(a.date) || byTime(a, b)).slice(0, 8);
   $('#periodList').innerHTML = list.length ? listHtml(recent, period !== 'day') : '<div class="empty">Nothing logged yet.<br>Tap <b>+</b> to record a fare or an expense.</div>';
 }
 $('#seeAll').onclick = () => show('history');
@@ -437,9 +448,12 @@ function stats(lo, hi) {
   const list = inRange(lo, hi), inc = list.filter(e => e.type === 'income'), exp = list.filter(e => e.type === 'expense');
   const I = sumOf(inc), E = sumOf(exp), trips = inc.reduce((t, e) => t + tripsOf(e), 0);
   const ms = shiftsOn(lo, hi).reduce((t, x) => t + shiftMs(x), 0);
-  const days = new Set(inc.map(e => e.date)).size;
+  const days = new Set(inc.map(e => e.date)).size, hrs = ms / 3600000;
+  // per hour: only days with online time count, so trips added to a day without a shift don't inflate it
+  const on = new Set(shiftsOn(lo, hi).map(x => x.date)), timed = inc.filter(e => on.has(e.date));
+  const perH = hrs >= 0.1 ? sumOf(timed) / hrs : 0, tripsH = hrs >= 0.1 ? timed.reduce((t, e) => t + tripsOf(e), 0) / hrs : 0;
   const fares = inc.filter(isFare), n = fares.reduce((t, e) => t + tripsOf(e), 0);
-  return { list, inc, exp, I, E, avg: n ? sumOf(fares) / n : 0, B: sumOf(inc.filter(e => e.bonus)), N: I - E, trips, hrs: ms / 3600000, ms, shifts: shiftsOn(lo, hi).length, days };
+  return { list, inc, exp, I, E, avg: n ? sumOf(fares) / n : 0, B: sumOf(inc.filter(e => e.bonus)), N: I - E, trips, hrs, perH, tripsH, ms, shifts: shiftsOn(lo, hi).length, days };
 }
 function periodStats() {
   const r = range(), pr = prevRange(r);
@@ -458,8 +472,8 @@ function cmp(a, b, prevL, unit = '') {
 const head = (t, v) => `<div class="pHead"><b>${t}</b>${v ? `<span>${v}</span>` : ''}</div>`;
 function sumBy(list, key) { const m = {}; list.forEach(e => { const k = e[key] || ''; m[k] = m[k] || { v: 0, n: 0 }; m[k].v += e.amount; m[k].n += e.type === 'income' ? tripsOf(e) : 1; }); return Object.entries(m).sort((a, b) => b[1].v - a[1].v); }
 function busiestHour(inc) {
-  if (inc.length < 3) return null;
-  const h = {}; inc.forEach(e => { if (e.ts > 1e12) { const x = new Date(e.ts).getHours(); h[x] = (h[x] || 0) + 1; } });
+  const at = inc.map(happenedAt).filter(Boolean); if (at.length < 3) return null;
+  const h = {}; at.forEach(t => { const x = new Date(t).getHours(); h[x] = (h[x] || 0) + 1; });
   const top = Object.entries(h).sort((a, b) => b[1] - a[1])[0]; if (!top) return null;
   const f = x => { const d = new Date(); d.setHours(x, 0, 0, 0); return d.toLocaleTimeString([], { hour: 'numeric' }); };
   return `${f(+top[0])}–${f((+top[0] + 1) % 24)}`;
@@ -482,7 +496,7 @@ const TIPS = {
   },
   trips() {
     const { cur: c, prev: p, prevL } = periodStats(), bh = busiestHour(c.inc);
-    return head('Trips', c.trips) + kv('Avg fare', c.avg ? fmt(c.avg) : '–') + (c.hrs >= 0.1 ? kv('Trips per hour', (c.trips / c.hrs).toFixed(1)) : '')
+    return head('Trips', c.trips) + kv('Avg fare', c.avg ? fmt(c.avg) : '–') + (c.hrs >= 0.1 ? kv('Trips per hour', c.tripsH.toFixed(1)) : '')
       + (bh ? kv('Busiest hour', bh) : '') + (p.trips || c.trips ? `<p class="pFoot">${c.trips - p.trips === 0 ? 'Same as' : `<b class="${c.trips > p.trips ? 'pos' : 'neg'}">${c.trips > p.trips ? '▲' : '▼'} ${Math.abs(c.trips - p.trips)}</b> vs`} ${prevL} (${p.trips})</p>` : '');
   },
   avg() {
@@ -513,8 +527,8 @@ const TIPS = {
   },
   hours() {
     const { cur: c, prev: p, prevL } = periodStats();
-    return head('Time online', dur(c.ms)) + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.I / c.hrs) : '–', 'pos') + kv('Trips per hour', c.hrs >= 0.1 ? (c.trips / c.hrs).toFixed(1) : '–')
-      + kv('Shifts', c.shifts) + (c.hrs >= 0.1 && p.hrs >= 0.1 ? cmp(c.I / c.hrs, p.I / p.hrs, prevL) : '');
+    return head('Time online', dur(c.ms)) + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.perH) : '–', 'pos') + kv('Trips per hour', c.hrs >= 0.1 ? c.tripsH.toFixed(1) : '–')
+      + kv('Shifts', c.shifts) + (c.hrs >= 0.1 && p.hrs >= 0.1 ? cmp(c.perH, p.perH, prevL) : '');
   },
   best() {
     const r = range();
@@ -560,17 +574,17 @@ const hbars = (rows, total, color) => rows.length ? rows.map(([label, v, note]) 
 const hourlySec = inc => { const h = hourlyStats(inc); return h.I ? sec('Hourly trips', kv('Earned', fmt(h.I), 'pos') + kv('Trips', h.n) + (h.mins ? kv('Time driven', dur(h.mins * 60000)) + kv('Fare per hour', fmt(h.perHour)) : '') + (h.B ? kv('Bonuses included', fmt(h.B)) : '')) : ''; };
 const preSec = inc => { const o = preStats(inc); return o.I ? sec('Pre-order trips', kv('Earned', fmt(o.I), 'pos') + kv('Trips', o.n) + (o.n ? kv('Avg fare', fmt(o.avg)) : '') + (o.B ? kv('Bonuses included', fmt(o.B)) : '')) : ''; };
 const sec = (title, body) => `<section class="rSec"><h3>${title}</h3>${body}</section>`;
-const tm = ts => ts > 1e12 ? hm(ts) : '';
+const tm = e => { const t = happenedAt(e); return t ? hm(t) : ''; };
 function dayFacts(k) {
   const s = stats(k, k), sh = shiftsOn(k, k);
-  const times = s.inc.map(e => e.ts).filter(t => t > 1e12).sort((a, b) => a - b);
+  const times = s.inc.map(happenedAt).filter(Boolean).sort((a, b) => a - b);
   return { ...s, sh, first: times[0], last: times[times.length - 1] };
 }
 function calDayBubble(btn) {
   const k = btn.dataset.day, f = dayFacts(k), d = parse(k);
   const body = f.list.length || f.sh.length
     ? kv('Income', '+' + fmt(f.I), 'pos') + kv('Expenses', '−' + fmt(f.E), 'neg') + kv('Trips', `${f.trips}${f.avg ? ` <em>avg ${fmt(f.avg)}</em>` : ''}`)
-      + (f.hrs >= 0.1 ? kv('Online', `${dur(f.ms)} <em>${fmt(f.I / f.hrs)}/h</em>`) : '')
+      + (f.hrs >= 0.1 ? kv('Online', `${dur(f.ms)} <em>${fmt(f.perH)}/h</em>`) : '')
     : '<p class="pTxt">Nothing logged on this day.</p>';
   openPop(btn, head(nice(d), (f.list.length ? 'Net ' + sign(f.N) : '')) + body
     + `<div class="pBtns">${f.list.length || f.sh.length ? '<button type="button" class="pLink" id="popMore">See more</button>' : ''}<button type="button" class="pLink" id="popAdd">${f.list.length ? 'Open day' : 'Log for this day'}</button></div>`);
@@ -599,8 +613,8 @@ function dayReport(k) {
   const goal = +(S.goals?.day) || 0;
   const apps = sumBy(notHourly(f.inc), 'app').map(([id, x]) => [esc(appName(id)), x.v, `${x.n} trip${x.n === 1 ? '' : 's'} · avg ${fmt(x.v / x.n)}`]);
   const routes = sumBy(notHourly(f.inc), 'route').sort((a, b) => b[1].n - a[1].n).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
-  const fares = [...f.inc].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(e => `<div class="tl"><span class="t">${tm(e.ts) || '–'}</span><span class="m"><b>${esc(appName(e.app))}</b><small>${esc(tripText(e, 'No route'))}</small></span><b class="pos">+${fmt(e.amount)}</b></div>`).join('');
-  const costs = f.exp.map(e => `<div class="tl"><span class="t">${tm(e.ts) || '–'}</span><span class="m"><b>${esc(catName(e.cat))}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><b class="neg">−${fmt(e.amount)}</b></div>`).join('');
+  const fares = [...f.inc].sort((a, b) => (happenedAt(a) || Infinity) - (happenedAt(b) || Infinity) || a.ts - b.ts).map(e => `<div class="tl"><span class="t">${tm(e) || '–'}</span><span class="m"><b>${esc(appName(e.app))}</b><small>${esc(tripText(e, 'No route'))}</small></span><b class="pos">+${fmt(e.amount)}</b></div>`).join('');
+  const costs = f.exp.map(e => `<div class="tl"><span class="t">${tm(e) || '–'}</span><span class="m"><b>${esc(catName(e.cat))}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><b class="neg">−${fmt(e.amount)}</b></div>`).join('');
   const html = `<div class="rHero"><small>Net profit</small><b>MVR ${sign(f.N)}</b>
       <div class="row3"><div><small>Income</small><span>${fmt(f.I)}</span></div><div><small>Expenses</small><span>${fmt(f.E)}</span></div><div><small>Trips</small><span>${f.trips}</span></div></div></div>`
     + sec('How it compares',
@@ -609,7 +623,7 @@ function dayReport(k) {
       + (goal ? kv('Daily goal', `${pct(f.I, goal)}% <em>of ${fmt(goal)}</em>`, f.I >= goal ? 'pos' : '') : ''))
     + sec('Time on the road',
       (f.sh.length ? f.sh.map(x => kv('Shift', `${hm(x.start)} → ${x.end ? hm(x.end) : 'now'}`)).join('') : '')
-      + kv('Online', f.hrs >= 0.1 ? dur(f.ms) : '–') + kv('Income per hour', f.hrs >= 0.1 ? fmt(f.I / f.hrs) : '–') + kv('Trips per hour', f.hrs >= 0.1 ? (f.trips / f.hrs).toFixed(1) : '–')
+      + kv('Online', f.hrs >= 0.1 ? dur(f.ms) : '–') + kv('Income per hour', f.hrs >= 0.1 ? fmt(f.perH) : '–') + kv('Trips per hour', f.hrs >= 0.1 ? f.tripsH.toFixed(1) : '–')
       + (f.first ? kv('First and last fare', `${hm(f.first)} – ${hm(f.last)}`) : ''))
     + sec('Ride apps', hbars(apps, f.I, l => appById(S.apps.concat(RIDE_APPS).find(a => esc(a.name) === l)?.id)?.color || 'var(--brand)'))
     + hourlySec(f.inc) + preSec(f.inc)
@@ -646,7 +660,7 @@ function monthReport() {
     + sec('Daily income', spark)
     + sec('Driving', kv('Days driven', `${dn.length} <em>of ${daysSoFar || nDays}</em>`) + kv('Avg net per driving day', dn.length ? fmt(dn.reduce((t, x) => t + x[1], 0) / dn.length) : '–')
       + kv('Avg trips per day', dn.length ? (c.trips / dn.length).toFixed(1) : '–') + kv('Profit margin', c.I ? pct(c.N, c.I) + '%' : '–')
-      + kv('Time online', c.hrs >= 0.1 ? `${dur(c.ms)} <em>${c.shifts} shift${c.shifts === 1 ? '' : 's'}</em>` : '–') + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.I / c.hrs) : '–')
+      + kv('Time online', c.hrs >= 0.1 ? `${dur(c.ms)} <em>${c.shifts} shift${c.shifts === 1 ? '' : 's'}</em>` : '–') + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.perH) : '–')
       + kv('Avg fare', c.avg ? fmt(c.avg) : '–') + (fares.length ? kv('Highest fare', fmt(Math.max(...fares))) : ''))
     + sec('Best days', dn.slice(0, 3).map(([k, v]) => kv(nice(parse(k)), fmt(v), 'pos')).join('') || '<div class="emptyMini">No days yet.</div>')
       .replace('</section>', (dn.length > 3 ? `<div class="kvSep"></div>` + kv('Lowest day', `${nice(parse(dn[dn.length - 1][0]))} <em>${sign(dn[dn.length - 1][1])}</em>`) : '') + '</section>')
@@ -678,7 +692,7 @@ function itemHtml(e) {
     <span class="amt ${isInc ? 'pos' : 'neg'}">${isInc ? '+' : '−'}${fmt(e.amount)}</span></button>`;
 }
 function listHtml(list, group) {
-  const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date) || byTime(a, b));
   if (!group) return sorted.map(itemHtml).join('');
   let out = '', cur = null;
   const dayNet = d => sorted.filter(e => e.date === d).reduce((t, e) => t + (e.type === 'income' ? e.amount : -e.amount), 0);
@@ -698,8 +712,9 @@ function entryBubble(el) {
   const isInc = e.type === 'income', d = parse(e.date);
   const title = isInc ? appName(e.app) : catName(e.cat);
   const day = stats(e.date, e.date);
-  const when = nice(d) + (tm(e.ts) ? ` · ${tm(e.ts)}` : '');
+  const when = nice(d) + (tm(e) && !spanText(e) ? ` · ${tm(e)}` : '');
   let body = kv('When', when);
+  if (e.ts > 1e12 && !happenedAt({ ...e, start: '' })) body += kv('Added on', nice(new Date(e.ts)));
   if (isInc && e.bonus) {
     body += kv('Type', e.preorder ? 'Pre-order bonus' : 'Bonus') + kv('Share of the day', `${pct(e.amount, day.I)}% <em>of ${fmt(day.I)}</em>`);
   } else if (isInc && isHourly(e)) {
@@ -747,11 +762,11 @@ function histRow(e) {
   const color = isInc ? (appById(e.app)?.color || '#888') : CAT_COLOR;
   return `<button class="hRow" data-id="${e.id}"><i class="dot" style="background:${color}"></i>
     <span class="mid"><b>${esc(title)}</b><small>${esc(sub)}</small></span>
-    <span class="t">${tm(e.ts)}</span><span class="amt ${isInc ? 'pos' : 'neg'}">${isInc ? '+' : '−'}${fmt(e.amount)}</span></button>`;
+    <span class="t">${tm(e)}</span><span class="amt ${isInc ? 'pos' : 'neg'}">${isInc ? '+' : '−'}${fmt(e.amount)}</span></button>`;
 }
 function renderHistory() {
   const list = S.entries.filter(e => filter === 'all' || e.type === filter)
-    .sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+    .sort((a, b) => b.date.localeCompare(a.date) || byTime(a, b));
   if (!list.length) { $('#historyList').innerHTML = '<div class="empty">No entries yet.</div>'; return; }
   const byDay = new Map();
   list.forEach(e => { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(e); });
@@ -842,11 +857,20 @@ function drawForm() {
   $('#amountLbl').firstChild.textContent = fBonus ? 'Bonus amount (MVR)' : 'Amount (MVR)';
   chips($('#appChips'), S.apps, fApp, v => fApp = v);
   drawRouteChips();
+  drawDateHint();
   drawHourlyFare();
   chips($('#catChips'), S.cats, fCat, v => fCat = v);
 }
 $$('#typeSeg button').forEach(b => b.onclick = () => { fType = b.dataset.t; drawForm(); });
 $$('#tripSeg button').forEach(b => b.onclick = () => { fKind = b.dataset.k; drawForm(); });
+
+// Say which day the entry will count toward whenever it is not today.
+function drawDateHint() {
+  const v = $('#date').value, el = $('#dateHint');
+  el.hidden = !v || v === today();
+  if (!el.hidden) el.textContent = `Counts toward ${nice(parse(v))}${v === S.online?.date ? ', your current shift' : ''}`;
+}
+$('#date').addEventListener('input', drawDateHint);
 
 // Hourly trip: rate × time between start and end, worked out as the driver types.
 function hourlyInput() {
@@ -914,11 +938,11 @@ $('#entryForm').onsubmit = ev => {
     id: id || uid(), type: fType, amount: Math.round(amount * 100) / 100, date: $('#date').value || today(),
     app: hourly ? HOURLY.id : fType === 'income' ? fApp : (prev?.app || ''), ts: prev?.ts || Date.now(),
   };
-  const sh = prev ? prev.shift : (S.online && entry.date === S.online.date ? S.online.id : null);
+  const sh = prev && prev.date === entry.date ? prev.shift : (S.online && entry.date === S.online.date ? S.online.id : null);
   if (sh) entry.shift = sh;
   if (pre) entry.preorder = true;
   if (prev?.bill && fType === 'income') entry.bill = prev.bill;
-  if (fType === 'income' && (bonusOnly || prev?.bonus)) entry.bonus = true;
+  if (fType === 'income' && (bonusOnly || prev?.bonus)) { entry.bonus = true; if (prev?.start) entry.start = prev.start; }
   else if (h) { entry.rate = h.rate; entry.mins = h.mins; if (h.start) { entry.start = h.start; entry.end = h.end; } if (prev?.note) entry.note = prev.note; }
   else if (fType === 'income') {
     if (fRoute) entry.route = fRoute;
@@ -927,10 +951,11 @@ $('#entryForm').onsubmit = ev => {
   } else { entry.cat = fCat; const n = $('#note').value.trim(); if (n) entry.note = n; }
   if (prev) Object.keys(prev).forEach(k => delete prev[k]), Object.assign(prev, entry); else S.entries.push(entry);
   // a fare with a bonus: the bonus is kept as its own entry so trips and fare averages stay true
-  if (!prev && !bonusOnly && bonus > 0) S.entries.push({ id: uid(), type: 'income', bonus: true, amount: bonus, date: entry.date, app: entry.app, ts: entry.ts + 1, ...(pre ? { preorder: true } : {}), ...(entry.shift ? { shift: entry.shift } : {}) });
+  if (!prev && !bonusOnly && bonus > 0) S.entries.push({ id: uid(), type: 'income', bonus: true, amount: bonus, date: entry.date, app: entry.app, ts: entry.ts + 1, ...(entry.start ? { start: entry.start } : {}), ...(pre ? { preorder: true } : {}), ...(entry.shift ? { shift: entry.shift } : {}) });
   save();
+  const past = entry.date === today() ? '' : ' to ' + nice(parse(entry.date));
   const got = amount + (bonusOnly ? 0 : bonus);
-  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(got)} saved` + (bonus > 0 && !bonusOnly ? ` (incl. ${fmt(bonus)} bonus)` : '') + (autoOn ? ' · you are now online' : '') : `−${fmt(amount)} saved`));
+  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(got)} saved${past}` + (bonus > 0 && !bonusOnly ? ` (incl. ${fmt(bonus)} bonus)` : '') + (autoOn ? ' · you are now online' : '') : `−${fmt(amount)} saved${past}`));
   anchor = parse(entry.date);
   resetForm(); show('home');
 };
@@ -1075,7 +1100,7 @@ window.FF = {
   setState(next) { S = Object.assign(defaults(), next); normalizeApps(); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
   persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline,
   // for bills.js
-  save, fmt, dur, iso, parse, addDays, nice, routeName, splitRoute, isHourly, openReport, closeReport, THEMES, TERMINALS,
+  save, happenedAt, fmt, dur, iso, parse, addDays, nice, routeName, splitRoute, isHourly, openReport, closeReport, THEMES, TERMINALS,
 };
 
 // ---------- ride cycle reminder ----------

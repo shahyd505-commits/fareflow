@@ -25,12 +25,8 @@ const timeText = t => { if (!t) return ''; const [h, m] = t.split(':').map(Numbe
 // Entries are filed under the day the shift started, but a customer needs the real date.
 // The time an entry was logged is a good guess for the ride, unless it was logged on some later day.
 function guessWhen(e) {
-  const t = new Date(e.ts);
-  // hourly trips know their start: the last time the clock showed it before the trip was logged
-  if (e.start) { const [h, m] = e.start.split(':'); t.setHours(+h, +m, 0, 0); if (t > e.ts) t.setDate(t.getDate() - 1); }
-  const k = iso(t);
-  const near = e.ts > 1e12 && (k === e.date || (e.shift && k === iso(addDays(parse(e.date), 1))));
-  return near ? { date: k, time: `${pad(t.getHours())}:${pad(t.getMinutes())}` } : { date: e.date, time: e.start || '' };
+  const t = new Date(FF.happenedAt(e));
+  return +t ? { date: iso(t), time: `${pad(t.getHours())}:${pad(t.getMinutes())}` } : { date: e.date, time: '' };
 }
 // Routes work both ways, so the bill holds which way this ride went.
 function placesOf(e, rev) {
