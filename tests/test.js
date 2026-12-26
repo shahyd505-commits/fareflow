@@ -561,6 +561,44 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     await tap('hr'); await page.click('#popBill'); await page.waitForSelector('#bText, #bSave'); ok(await page.isVisible('#bText') && !(await page.$('#bSave')), 'first Android app version offers a text message instead');
     await ctx.close(); }
 
+  // 20. entries for a past date belong to that day everywhere
+  { const loc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const back = n => { const d = new Date(); d.setDate(d.getDate() - n); return loc(d); }, D = back(2), now = Date.now();
+    const { ctx, page } = await device(false, { seen: { random: 1 }, routes: [{ id: 'r1', name: 'Malé × T 1' }], online: { id: 'on', date: back(0), start: now - 2 * 3600000 },
+      entries: [{ id: 'live', type: 'income', app: 'avas', amount: 100, date: back(0), shift: 'on', ts: now - 60000 }] });
+    const add = async () => { await page.click('.tabs [data-v=add]'); await page.waitForTimeout(200); };
+    await add(); ok(await page.isHidden('#dateHint'), 'no hint for today');
+    await page.fill('#date', D); await page.fill('#amount', '70'); await page.fill('#bonus', '10');
+    ok((await page.textContent('#dateHint')).includes('Counts toward'), 'hint names the past day'); await shot(page, 'past-date');
+    await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok((await page.textContent('#toast')).includes(' to ') && (await page.textContent('#incTotal')) === '80.00', 'saved to the past day and the dashboard opens on it');
+    await add(); await page.click('#typeSeg [data-t=expense]'); await page.fill('#date', D); await page.fill('#amount', '30'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    await add(); await page.click('#tripSeg [data-k=hourly]'); await page.fill('#date', D); await page.fill('#rate', '100'); await page.fill('#start', '14:00'); await page.fill('#end', '16:00'); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(D => { const es = FF.S.entries.filter(e => e.id !== 'live'); return es.length === 4 && es.every(e => e.date === D && !e.shift); }, D), 'all types keep the picked date and stay out of the current shift');
+    ok((await page.textContent('#incTotal')) === '280.00' && (await page.textContent('#tripTotal')) === '2', 'income, trips and expenses add up on that day');
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    const id = await page.evaluate(() => FF.S.entries.find(e => e.amount === 70).id), hid = await page.evaluate(() => FF.S.entries.find(e => e.rate).id);
+    ok((await page.textContent(`.hRow[data-id="${id}"] .t`)) === '' && (await page.textContent(`.hRow[data-id="${hid}"] .t`)).includes('2:00') && (await page.textContent('.hRow[data-id=live] .t')) !== '', "today's clock time is not shown on a past ride; an hourly trip shows its start");
+    await page.click(`.hRow[data-id="${id}"]`); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('Added on'), 'bubble says when it was added'); await page.click('#popEdit'); await page.waitForTimeout(200);
+    await page.click('#cancelEdit');
+    const rep = async k => { await page.click('.tabs [data-v=calendar]'); await page.waitForTimeout(150); if (!(await page.$(`#calGrid [data-day="${k}"]`))) await page.click('#calPrev'); await page.click(`#calGrid [data-day="${k}"]`); await page.click('#popMore'); await page.waitForTimeout(150); const t = await page.textContent('#rContent'); await page.click('#rClose'); return t; };
+    const past = await rep(D), live = await rep(back(0));
+    ok(past.includes('280.00') && past.includes('2:00 PM – 2:00 PM'), 'past day report has the money, and first and last fare come from known times');
+    ok(live.includes('100.00') && !live.includes('280.00'), "today's report is untouched");
+    ok(await page.evaluate(() => { document.querySelector('.tabs [data-v=home]').click(); document.querySelector('#periodSeg [data-p=month]').click(); const t = document.querySelector('#bento').textContent; return /(49\.\d\d|50\.00)per hour/.test(t) || (new Date().getDate() < 3); }), 'per hour uses only days with online time');
+    // moving a live entry to another day takes it out of the shift
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200); await page.click('.hRow[data-id=live]'); await page.click('#popEdit'); await page.waitForTimeout(200);
+    await page.fill('#date', D); await page.click('#saveBtn'); await page.waitForTimeout(300);
+    ok(await page.evaluate(D => { const e = FF.S.entries.find(x => x.id === 'live'); return e.date === D && !e.shift; }, D), 'changing the date moves an entry out of the shift');
+    await ctx.close(); }
+  // 21. after midnight in a shift still belongs to the shift's day
+  { const t = new Date(2026, 11, 26, 1, 20).getTime();
+    const { ctx, page } = await device(false, { seen: { random: 1 }, shifts: [{ id: 's', date: '2026-12-25', start: t - 3e7, end: t + 1e7 }], entries: [{ id: 'n', type: 'income', app: 'avas', amount: 90, date: '2026-12-25', shift: 's', ts: t }] });
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    ok((await page.textContent('.hRow[data-id=n] .t')).includes('1:20') && (await page.textContent('.hHead')).includes('25 Dec'), 'a 1:20 AM fare keeps its time under the shift day');
+    await ctx.close(); }
+
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
 
