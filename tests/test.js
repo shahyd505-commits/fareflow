@@ -440,7 +440,10 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok(await page.isVisible('#rate') && await page.isHidden('#amount') && await page.isHidden('#appChips') && await page.isHidden('#routeChips') && await page.isVisible('#bonus'), 'hourly trip asks for rate, time and bonus only');
     await page.fill('#rate', '150'); await page.click('#saveBtn'); await page.waitForTimeout(150);
     ok(await page.evaluate(() => FF.S.entries.length === 0), 'no time taken: not saved');
-    await page.fill('#hrs', '2'); await page.fill('#mins', '20'); await page.fill('#bonus', '50');
+    await page.fill('#start', '22:50'); await page.click('#saveBtn'); await page.waitForTimeout(150);
+    ok(await page.evaluate(() => FF.S.entries.length === 0) && (await page.textContent('#toast')).includes('end time') && await page.isHidden('#hrs'), 'start without end: not saved, no hours and minutes boxes');
+    await page.fill('#end', '01:10'); await page.fill('#bonus', '50');
+    ok((await page.textContent('#hourlyFare')).includes('Ends the next day'), 'end before start counts as the next day');
     ok((await page.textContent('#hourlyFare')).includes('400.00'), 'fare + bonus worked out while typing');
     await shot(page, 'hourly-form');
     await page.click('#saveBtn'); await page.waitForTimeout(300);
@@ -459,11 +462,24 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     const id = await page.evaluate(() => FF.S.entries.find(e => e.rate).id);
     ok((await page.textContent(`.hRow[data-id="${id}"]`)).includes('2h 20m × 150.00/h'), 'history shows time and rate');
     await page.click(`.hRow[data-id="${id}"]`); await page.click('#popEdit'); await page.waitForTimeout(200);
-    ok((await page.inputValue('#hrs')) === '2' && (await page.inputValue('#mins')) === '20' && await page.isHidden('#bonusWrap'), 'edit fills in rate and time');
-    await page.fill('#mins', '40'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok((await page.inputValue('#start')) === '22:50' && (await page.inputValue('#end')) === '01:10' && await page.isHidden('#bonusWrap'), 'edit fills in rate and time');
+    await page.fill('#end', '01:30'); await page.click('#saveBtn'); await page.waitForTimeout(200);
     ok(await page.evaluate(i => { const e = FF.S.entries.find(x => x.id === i); return e.amount === 400 && e.mins === 160; }, id), 'edited time works out the fare again');
     await page.click('.tabs [data-v=calendar]'); await page.waitForTimeout(150); await page.click('#calGrid .today'); await page.click('#popMore'); await page.waitForTimeout(150);
     ok((await page.textContent('#rContent')).includes('Fare per hour'), 'day report has an hourly section');
+    await page.click('#rClose');
+    // an entry from before start and end times
+    await page.evaluate(i => { const e = FF.S.entries.find(x => x.id === i); FF.S.entries.push({ ...e, id: 'old', start: undefined, end: undefined, mins: 90, amount: 225 }); FF.persist(); }, id);
+    await page.click('.tabs [data-v=history]'); await page.waitForTimeout(200);
+    await page.click(`.hRow[data-id="${id}"]`); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('10:50 PM – 1:30 AM next day'), 'bubble shows start and end'); await shot(page, 'hourly-bubble');
+    await page.keyboard.press('Escape'); await page.click('.hRow[data-id=old]'); await page.waitForTimeout(150);
+    ok((await page.textContent('#pop')).includes('1h 30m'), 'older entry still shows its duration');
+    await page.click('#popEdit'); await page.waitForTimeout(200);
+    ok(await page.isHidden('#start') && (await page.inputValue('#hrs')) === '1' && (await page.inputValue('#mins')) === '30', 'older entry edits in hours and minutes');
+    await page.fill('#mins', '0'); await page.click('#saveBtn'); await page.waitForTimeout(200);
+    ok(await page.evaluate(() => { const e = FF.S.entries.find(x => x.id === 'old'); return e.mins === 60 && e.amount === 150 && !e.start; }), 'older entry saves');
+    await add(); await page.click('#tripSeg [data-k=hourly]'); ok(await page.isVisible('#start') && (await page.inputValue('#start')) === '', 'next hourly trip asks for start and end again');
     await ctx.close(); }
 
   // 18. pre-order trip

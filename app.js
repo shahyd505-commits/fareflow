@@ -96,6 +96,11 @@ const tripsOf = e => e.type !== 'income' || e.bonus ? 0 : (e.trips || 1);
 const isHourly = e => e.app === HOURLY.id;
 const notHourly = a => a.filter(e => !isHourly(e));
 const isFare = e => e.type === 'income' && !e.bonus && !isHourly(e); // a regular fare: what "average fare" is made of
+// Hourly trips run from a start to an end clock time ("22:30"). An end before the start is the next day.
+const minsBetween = (a, b) => { const m = t => { const [h, n] = t.split(':').map(Number); return h * 60 + n; }; return a && b ? (m(b) - m(a) + 1440) % 1440 : 0; };
+const clock = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
+const spanText = e => e.start && e.end ? `${clock(e.start)} – ${clock(e.end)}` : ''; // empty for older entries, saved with only a duration
+const overnight = e => !!e.start && !!e.end && e.end < e.start;
 const hourlyText = e => `${dur(e.mins * 60000)} × ${fmt(e.rate)}/h`;
 const tripText = (e, none) => (e.preorder ? 'Pre-order · ' : '') + (e.bonus ? 'Bonus' : isHourly(e) ? hourlyText(e) : routeName(e.route) || none);
 // Pre-order trips come from a ride app or Random Rides, so they also count under that app and route.
@@ -698,6 +703,7 @@ function entryBubble(el) {
   if (isInc && e.bonus) {
     body += kv('Type', e.preorder ? 'Pre-order bonus' : 'Bonus') + kv('Share of the day', `${pct(e.amount, day.I)}% <em>of ${fmt(day.I)}</em>`);
   } else if (isInc && isHourly(e)) {
+    if (spanText(e)) body += kv('Time', spanText(e) + (overnight(e) ? ' <em>next day</em>' : ''));
     body += kv('Time taken', dur(e.mins * 60000)) + kv('Hourly rate', fmt(e.rate)) + kv('Share of the day', `${pct(e.amount, day.I)}% <em>of ${fmt(day.I)}</em>`);
   } else if (isInc) {
     if (e.preorder) body += kv('Type', 'Pre-order trip');
@@ -802,7 +808,7 @@ $('#calPrev').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calM
 $('#calNext').onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1); renderCalendar(); };
 
 // ---------- form ----------
-let fType = 'income', fApp = null, fCat = null, fRoute = null, fBonus = false, fKind = 'regular'; // fKind: regular, hourly or preorder
+let fType = 'income', fApp = null, fCat = null, fRoute = null, fBonus = false, fKind = 'regular', fOldTime = false; // fKind: regular, hourly or preorder. fOldTime: editing an hourly trip that has no start and end
 function chips(el, items, sel, onPick) {
   el.innerHTML = items.map(i => `<button type="button" data-id="${esc(i.id)}" class="${i.id === sel ? 'on' : ''}">${esc(i.name)}</button>`).join('');
   el.querySelectorAll('button').forEach(b => b.onclick = () => { onPick(b.dataset.id); el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
@@ -842,17 +848,19 @@ function drawForm() {
 $$('#typeSeg button').forEach(b => b.onclick = () => { fType = b.dataset.t; drawForm(); });
 $$('#tripSeg button').forEach(b => b.onclick = () => { fKind = b.dataset.k; drawForm(); });
 
-// Hourly trip: rate × time taken, worked out as the driver types.
+// Hourly trip: rate × time between start and end, worked out as the driver types.
 function hourlyInput() {
   const num = id => Math.max(0, parseFloat($(id).value) || 0);
-  const rate = Math.round(num('#rate') * 100) / 100, mins = Math.round(num('#hrs') * 60 + num('#mins'));
-  return { rate, mins, fare: Math.round(rate * mins / 60 * 100) / 100 };
+  const rate = Math.round(num('#rate') * 100) / 100, start = fOldTime ? '' : $('#start').value, end = fOldTime ? '' : $('#end').value;
+  const mins = fOldTime ? Math.round(num('#hrs') * 60 + num('#mins')) : minsBetween(start, end);
+  return { rate, mins, start, end, fare: Math.round(rate * mins / 60 * 100) / 100 };
 }
 function drawHourlyFare() {
+  $('#clockRow').hidden = fOldTime; $('#oldTimeRow').hidden = !fOldTime;
   const h = hourlyInput(), bonus = $('#editId').value ? 0 : Math.max(0, parseFloat($('#bonus').value) || 0);
-  $('#hourlyFare').innerHTML = `<div><small>${bonus ? 'Fare + bonus' : 'Fare'}</small><span>${h.rate && h.mins ? `${dur(h.mins * 60000)} × ${fmt(h.rate)}/h${bonus ? ` + ${fmt(bonus)}` : ''}` : 'Enter the rate and time'}</span></div><b>MVR ${fmt(h.fare + bonus)}</b>`;
+  $('#hourlyFare').innerHTML = `<div><small>${bonus ? 'Fare + bonus' : 'Fare'}</small><span>${h.rate && h.mins ? `${dur(h.mins * 60000)} × ${fmt(h.rate)}/h${bonus ? ` + ${fmt(bonus)}` : ''}` : h.mins ? dur(h.mins * 60000) + ' · enter the rate' : fOldTime ? 'Enter the rate and time' : 'Enter the start and end time'}</span>${overnight(h) ? '<small>Ends the next day</small>' : ''}</div><b>MVR ${fmt(h.fare + bonus)}</b>`;
 }
-['#rate', '#hrs', '#mins', '#bonus'].forEach(id => $(id).addEventListener('input', drawHourlyFare));
+['#rate', '#start', '#end', '#hrs', '#mins', '#bonus'].forEach(id => $(id).addEventListener('input', drawHourlyFare));
 
 function resetForm() {
   $('#entryForm').reset(); $('#editId').value = '';
@@ -860,7 +868,7 @@ function resetForm() {
   fType = 'income';
   fApp = S.entries.filter(e => e.type === 'income' && !isHourly(e)).sort((a, b) => b.ts - a.ts)[0]?.app || S.apps[0]?.id || null;
   if (!appById(fApp)) fApp = S.apps[0]?.id || null;
-  fCat = S.cats[0]?.id || null; fRoute = null; fBonus = false; fKind = 'regular';
+  fCat = S.cats[0]?.id || null; fRoute = null; fBonus = fOldTime = false; fKind = 'regular';
   $('#rate').value = S.entries.filter(e => e.rate).sort((a, b) => b.ts - a.ts)[0]?.rate || ''; // same rate as last time
   $('#saveBtn').textContent = 'Save';
   $('#cancelEdit').hidden = $('#deleteBtn').hidden = true;
@@ -874,7 +882,8 @@ function openEdit(id) {
   if (e.type === 'income') { fApp = e.app; fRoute = e.route || null; } else { fCat = e.cat; }
   fBonus = !!e.bonus; fKind = isHourly(e) ? 'hourly' : e.preorder ? 'preorder' : 'regular';
   if (isHourly(e)) fApp = null;
-  if (e.rate) { $('#rate').value = e.rate; $('#hrs').value = Math.floor(e.mins / 60); $('#mins').value = e.mins % 60; }
+  fOldTime = isHourly(e) && !e.bonus && !e.start;
+  if (e.rate) { $('#rate').value = e.rate; $('#start').value = e.start || ''; $('#end').value = e.end || ''; $('#hrs').value = Math.floor(e.mins / 60); $('#mins').value = e.mins % 60; }
   $('#saveBtn').textContent = 'Save changes';
   $('#cancelEdit').hidden = $('#deleteBtn').hidden = false;
   drawForm(); show('add');
@@ -885,8 +894,10 @@ $('#entryForm').onsubmit = ev => {
   const id0 = $('#editId').value, hourly = fType === 'income' && fKind === 'hourly', pre = fType === 'income' && fKind === 'preorder', h = hourly && !fBonus ? hourlyInput() : null;
   if (h) amount = h.fare;
   const bonus = fType === 'income' && !id0 ? Math.round((parseFloat($('#bonus').value) || 0) * 100) / 100 : 0;
+  if (h && !fOldTime && !h.start !== !h.end) return toast(h.start ? 'Enter the end time' : 'Enter the start time');
+  if (h && h.start && h.start === h.end) return toast('Start and end time are the same');
   if (h && h.mins && !h.rate) return toast('Enter the hourly rate');
-  if (h && !h.mins && !(bonus > 0)) return toast('Enter the time taken');
+  if (h && !h.mins && !(bonus > 0)) return toast(fOldTime ? 'Enter the time taken' : 'Enter the start and end time');
   if (!(amount > 0) && !(bonus > 0)) return toast(fType === 'income' && !id0 ? 'Enter an amount or a bonus' : 'Enter an amount');
   if (fType === 'income' && !hourly && !fApp) return toast('Pick a ride app');
   if (fType === 'expense' && !fCat) return toast('Pick an expense type');
@@ -908,7 +919,7 @@ $('#entryForm').onsubmit = ev => {
   if (pre) entry.preorder = true;
   if (prev?.bill && fType === 'income') entry.bill = prev.bill;
   if (fType === 'income' && (bonusOnly || prev?.bonus)) entry.bonus = true;
-  else if (h) { entry.rate = h.rate; entry.mins = h.mins; if (prev?.note) entry.note = prev.note; }
+  else if (h) { entry.rate = h.rate; entry.mins = h.mins; if (h.start) { entry.start = h.start; entry.end = h.end; } if (prev?.note) entry.note = prev.note; }
   else if (fType === 'income') {
     if (fRoute) entry.route = fRoute;
     if (prev?.trips) entry.trips = prev.trips; // keep counts from older entries
@@ -1033,7 +1044,7 @@ $('#exportCsv').onclick = () => {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['Date', 'Type', 'Ride app', 'Trip details', 'Expense type', 'Amount (MVR)', 'Trips', 'Note']];
   [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).forEach(e =>
-    rows.push([e.date, e.type, e.type === 'income' && !isHourly(e) ? appName(e.app) : '', isHourly(e) ? 'Hourly trip' + (e.bonus ? ' bonus' : ` (${hourlyText(e)})`) : e.preorder ? tripText(e, 'Trip') : routeName(e.route), e.type === 'expense' ? catName(e.cat) : '', e.amount.toFixed(2), tripsOf(e) || '', e.note]));
+    rows.push([e.date, e.type, e.type === 'income' && !isHourly(e) ? appName(e.app) : '', isHourly(e) ? 'Hourly trip' + (e.bonus ? ' bonus' : ` (${spanText(e) ? spanText(e) + ', ' : ''}${hourlyText(e)})`) : e.preorder ? tripText(e, 'Trip') : routeName(e.route), e.type === 'expense' ? catName(e.cat) : '', e.amount.toFixed(2), tripsOf(e) || '', e.note]));
   download(`fareflow-${today()}.csv`, rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 };
 $('#importFile').onchange = ev => {
