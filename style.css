@@ -105,6 +105,8 @@ h2{font-size:12.5px;font-weight:700;color:var(--ink);margin:20px 4px 8px;letter-
 .tile.c2 .ti{background:color-mix(in srgb,var(--brand2) 22%,transparent);color:color-mix(in srgb,var(--brand2) 60%,var(--ink))}
 .tile.c3 .ti{background:color-mix(in srgb,var(--glow) 18%,transparent);color:color-mix(in srgb,var(--glow) 55%,var(--ink))}
 .tile.c4 .ti{background:color-mix(in srgb,var(--neg) 14%,transparent);color:var(--neg)}
+.tile.c5{grid-column:1/-1}
+.tile.c5 .ti{background:color-mix(in srgb,#d99a1c 18%,transparent);color:color-mix(in srgb,#d99a1c 70%,var(--ink))}
 
 /* breakdown cards */
 .split{display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--seg);gap:2px;margin-bottom:6px}
