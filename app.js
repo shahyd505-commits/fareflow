@@ -245,6 +245,7 @@ const ICONS = {
   route: svgI('<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/>'),
   booked: svgI('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15.5l2 2 4-4"/>'),
   clock: svgI('<path d="M12 2v3M5 12H2M22 12h-3"/><circle cx="12" cy="13" r="7"/><path d="M12 10v3h2.5"/>'),
+  gift: svgI('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8S10.8 3 8 3a2.5 2.5 0 0 0 0 5h8a2.5 2.5 0 0 0 0-5c-2.8 0-4 5-4 5z"/>'),
   star: svgI('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'),
 };
 
@@ -313,7 +314,7 @@ function renderHome() {
   else si.hidden = true;
 
   // bento tiles
-  const fareAvg = stats(lo, hi).avg;
+  const { avg: fareAvg, B } = stats(lo, hi), bonusN = inc.filter(e => e.bonus).length;
   const rt = {};
   notHourly(inc).forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0, routeName(e.route) ? e.route : '']; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
   const rr = Object.entries(rt).sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]);
@@ -331,7 +332,8 @@ function renderHome() {
     tile('c1', 'trip', fareAvg ? fmt(fareAvg) : '–', 'avg per trip', 'avg') +
     tile('c2', 'margin', I ? Math.round(N / I * 100) + '%' : '–', 'profit margin', 'margin') +
     tile('c3', 'route', rr.length ? esc(rr[0][0]) : '–', rr.length ? `top route · ${rr[0][1][0]} trip${rr[0][1][0] > 1 ? 's' : ''}` : 'top route', 'routes') +
-    (hrs >= 0.1 ? tile('c4', 'clock', fmt(stats(lo, hi).perH), `per hour · ${dur(ms)} online`, 'hours') : tile('c4', 'star', best[0], esc(best[1]), 'best'));
+    (hrs >= 0.1 ? tile('c4', 'clock', fmt(stats(lo, hi).perH), `per hour · ${dur(ms)} online`, 'hours') : tile('c4', 'star', best[0], esc(best[1]), 'best')) +
+    tile('c5', 'gift', fmt(B), bonusN ? `total bonus · ${bonusN} bonus${bonusN > 1 ? 'es' : ''} · ${pct(B, I)}% of income` : 'total bonus', 'bonus');
 
   drawProductivity(lo, hi);
 
@@ -609,6 +611,12 @@ const TIPS = {
     const { cur: c, prev: p, prevL } = periodStats(), m = pct(c.N, c.I), pm = pct(p.N, p.I);
     return head('Profit margin', c.I ? m + '%' : '–') + (c.I ? `<p class="pTxt">You keep <b>MVR ${fmt(c.N / c.I * 100)}</b> of every MVR 100 you earn.</p>` : '<p class="pTxt">No income yet in this period.</p>')
       + (c.I && p.I ? `<p class="pFoot"><b class="${m >= pm ? 'pos' : 'neg'}">${m >= pm ? '▲' : '▼'} ${Math.abs(m - pm)} pts</b> vs ${prevL} (${pm}%)</p>` : '');
+  },
+  bonus() {
+    const { cur: c, prev: p, prevL } = periodStats(), b = c.inc.filter(e => e.bonus);
+    const from = sumBy(b, 'app').map(([id, x]) => kv(esc(appName(id)), fmt(x.v))).join('');
+    return head('Total bonus', 'MVR ' + fmt(c.B)) + (b.length ? from + kv('Bonuses', b.length) + (b.length > 1 ? kv('Biggest', fmt(Math.max(...b.map(e => e.amount)))) : '') + kv('Share of income', pct(c.B, c.I) + '%') : kv('No bonuses yet', ''))
+      + cmp(c.B, p.B, prevL);
   },
   hourly() {
     const { cur: c, prev: p, prevL } = periodStats(), h = hourlyStats(c.inc);

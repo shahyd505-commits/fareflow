@@ -602,6 +602,9 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   // 22. trips from the Android app's Start and End buttons
   await require('./trips.js')({ device, srv, ok, shot, live, addIncome, OUT });
 
+  // 27. total bonus on the dashboard
+  await require('./bonus.js')({ device, ok, shot });
+
   // 23-26. productivity
   await require('./productivity.js')({ device, ok, shot });
 
