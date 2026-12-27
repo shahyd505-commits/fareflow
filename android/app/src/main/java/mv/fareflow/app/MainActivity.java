@@ -296,12 +296,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String tripToAdd() { return TripStore.takeToAdd(MainActivity.this); }
 
-        /** { on, place, over, note }: the driver's choice, and what Android allows. */
+        /** { on, place, over, note, size, opacity }: the driver's choices, and what Android allows. */
         @JavascriptInterface
         public String tripTab() {
-            return String.format(Locale.US, "{\"on\":%b,\"place\":%b,\"over\":%b,\"note\":%b}", TripStore.isOn(MainActivity.this),
+            org.json.JSONObject look = TripStore.look(MainActivity.this);
+            return String.format(Locale.US, "{\"on\":%b,\"place\":%b,\"over\":%b,\"note\":%b,\"size\":%d,\"opacity\":%d}", TripStore.isOn(MainActivity.this),
                     TripService.hasLocation(MainActivity.this), Settings.canDrawOverlays(MainActivity.this),
-                    NotificationManagerCompat.from(MainActivity.this).areNotificationsEnabled());
+                    NotificationManagerCompat.from(MainActivity.this).areNotificationsEnabled(), look.optInt("size"), look.optInt("opacity"));
         }
 
         /** Turns the floating buttons on or off. Turning on asks for what is missing. */

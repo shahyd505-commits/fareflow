@@ -60,7 +60,28 @@ function signOut() { // the next driver on this phone starts clean
   phone.setTripTab?.(false);
 }
 
+// The floating buttons wear the colours of the app's theme.
+function look() {
+  const css = getComputedStyle(document.documentElement), c = n => css.getPropertyValue(n).trim();
+  phone?.setTripLook?.(JSON.stringify({ brand: c('--brand'), deep: c('--deep'), accent: c('--brand2') }));
+}
+
 // ---------- Settings ----------
+const SIZES = [[80, 'Small'], [100, 'Normal'], [125, 'Large']];
+const lookCard = p => `<div class="tabLook">
+    <div class="tabDemo" aria-hidden="true"><div class="tabMini" id="tabMini" style="--k:${p.size / 100};opacity:${p.opacity / 100}"><i></i><b class="go">Start</b><b class="end">End</b><small>8 min</small></div></div>
+    <div class="lbl">Size</div>
+    <div class="seg" id="tabSize">${SIZES.map(([v, n]) => `<button type="button" data-size="${v}" class="${v === p.size ? 'on' : ''}" aria-pressed="${v === p.size}">${n}</button>`).join('')}</div>
+    <label class="lbl" for="tabOpacity">Opacity <b id="tabOpacityV">${p.opacity}%</b></label>
+    <input type="range" id="tabOpacity" min="30" max="100" step="5" value="${p.opacity}">
+    <p class="muted">The colours follow your color theme.</p>
+  </div>`;
+function wireLook() {
+  const set = x => phone.setTripLook(JSON.stringify(x)), range = $('#tabOpacity');
+  document.querySelectorAll('#tabSize button').forEach(b => b.onclick = () => { set({ size: +b.dataset.size }); card(); });
+  range.oninput = () => { $('#tabOpacityV').textContent = range.value + '%'; $('#tabMini').style.opacity = range.value / 100; };
+  range.onchange = () => set({ opacity: +range.value });
+}
 function card() {
   const sect = $('#fold-trip'); if (!sect) return;
   sect.hidden = !phone?.tripTab;
@@ -74,14 +95,17 @@ function card() {
       : !p.over ? need(`The buttons can’t float over other apps yet.${p.note ? ' Until then, use Start and End in the FareFlow notification.' : ''}`, 'Allow over other apps', 'tripAllow')
         + `<p class="muted">Does Android refuse? Open App info, tap ⋮ at the top right, choose “Allow restricted settings”, then try again.</p><button type="button" id="tripInfo">Open App info</button>`
       : '<p class="muted">Open another app to see them. Drag the buttons by the line at the top. Tap the line to make them smaller. For two passengers at once, tap Start 2nd.</p>'
-        + (p.note ? '' : need('Notifications are off, so there is no backup when a ride app hides the buttons.', 'Allow notifications', 'tripInfo')));
+        + (p.note ? '' : need('Notifications are off, so there is no backup when a ride app hides the buttons.', 'Allow notifications', 'tripInfo')))
+    + (p.on && p.size ? lookCard(p) : '');
+  if ($('#tabSize')) wireLook();
   $('#tripSwitch').onclick = () => { phone.setTripTab(!p.on); setTimeout(card, 150); };
   if ($('#tripAllow')) $('#tripAllow').onclick = () => phone.setTripTab(true);
   if ($('#tripInfo')) $('#tripInfo').onclick = () => phone.appInfo();
 }
 
-window.FFTrips = { fromPhone, learn, forget, signOut, card };
+window.FFTrips = { fromPhone, learn, forget, signOut, card, look };
 sendPlaces();
+look();
 card();
 if (!window.FFCloud || FF.S.owner) fromPhone(); // with accounts, a new phone waits for the sign-in
 FF.refresh();

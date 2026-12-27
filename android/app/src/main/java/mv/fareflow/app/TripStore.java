@@ -34,6 +34,34 @@ final class TripStore {
     static float height(Context c) { return prefs(c).getFloat("y", 0.25f); }
     static void setSpot(Context c, boolean left, float y) { prefs(c).edit().putBoolean("left", left).putFloat("y", y).apply(); }
 
+    /** How the buttons look: colours of the app's theme, and the driver's size and opacity in percent. */
+    static JSONObject look(Context c) {
+        JSONObject l = new JSONObject();
+        try {
+            l.put("brand", "#0f3d3e").put("deep", "#06201f").put("accent", "#f2b84b").put("size", 100).put("opacity", 100);
+            merge(l, new JSONObject(prefs(c).getString("look", "{}")));
+        } catch (JSONException e) { /* the usual look */ }
+        return l;
+    }
+
+    /** Takes any part of a look. False if nothing changed. */
+    static synchronized boolean setLook(Context c, String json) {
+        try {
+            JSONObject l = look(c);
+            String before = l.toString();
+            merge(l, new JSONObject(json));
+            if (l.toString().equals(before)) return false;
+            prefs(c).edit().putString("look", l.toString()).apply();
+            return true;
+        } catch (JSONException e) { return false; }
+    }
+
+    private static void merge(JSONObject to, JSONObject from) throws JSONException {
+        for (String k : new String[]{"brand", "deep", "accent"}) if (from.optString(k).matches("#[0-9a-fA-F]{6}")) to.put(k, from.getString(k));
+        if (from.has("size")) to.put("size", Math.max(70, Math.min(140, from.getInt("size"))));
+        if (from.has("opacity")) to.put("opacity", Math.max(30, Math.min(100, from.getInt("opacity")))); // always findable
+    }
+
     /** The trip the driver tapped "Add fare" on, until the page asks for it. */
     static void setToAdd(Context c, String id) { prefs(c).edit().putString("add", id).apply(); }
     static synchronized String takeToAdd(Context c) {

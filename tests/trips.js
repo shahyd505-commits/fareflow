@@ -10,12 +10,13 @@ module.exports = async ({ device, srv, ok, shot, live, addIncome, OUT }) => {
     { id: 't3', s: now - 9 * M, from: at(4.1755, 73.5093, 'Malé') },
   ];
   const fakePhone = list => {
-    const phone = window.phone = { list, add: '', tab: { on: false, place: false, over: false, note: true }, calls: [] };
+    const phone = window.phone = { list, add: '', tab: { on: false, place: false, over: false, note: true, size: 100, opacity: 100 }, look: {}, calls: [] };
     window.FareFlowAndroid = {
       shareFile() {},
       trips: () => JSON.stringify({ dev: 'd1', trips: phone.list }),
       tripsTaken: s => { phone.list = phone.list.filter(t => !JSON.parse(s).includes(t.id)); },
       setPlaces: s => { phone.places = JSON.parse(s); },
+      setTripLook: s => { const x = JSON.parse(s); Object.assign(phone.look, x); for (const k of ['size', 'opacity']) if (k in x) phone.tab[k] = x[k]; },
       tripToAdd: () => { const a = phone.add; phone.add = ''; return a; },
       tripTab: () => JSON.stringify(phone.tab),
       setTripTab: on => { phone.tab.on = on; phone.calls.push(on); },
@@ -93,6 +94,13 @@ module.exports = async ({ device, srv, ok, shot, live, addIncome, OUT }) => {
   ok((await page.textContent('#tripCard')).includes('Allow restricted settings'), 'then for floating over other apps, with help');
   await page.locator('#fold-trip').screenshot({ path: path.join(OUT, 'trip-settings.png') });
   await tab({ over: true }); ok((await page.textContent('#sv-trip')) === 'On', 'and then it is on');
+  await page.click('[data-size="125"]');
+  await page.locator('#tabOpacity').fill('60');
+  ok(await page.evaluate(() => phone.look.size === 125 && phone.look.opacity === 60 && document.querySelector('#tabMini').style.opacity === '0.6'), 'size and opacity reach the phone, and the picture shows them');
+  await page.evaluate(() => document.querySelector('[data-theme-id=coral]').click());
+  ok(await page.evaluate(() => phone.look.brand === '#8c2f39' && phone.look.accent === '#f6ad5f' && phone.look.size === 125), 'the buttons take the colours of the theme');
+  await page.locator('#fold-trip').screenshot({ path: path.join(OUT, 'trip-look.png') });
+  await page.evaluate(() => document.querySelector('[data-theme-id=lagoon]').click());
 
   // a database without the trips table: everything else still syncs
   const table = srv.db.trips, n = live(uid).length; srv.db.trips = undefined;

@@ -70,6 +70,8 @@ public class TripService extends Service {
     private WindowManager.LayoutParams tabAt;
     private Button startButton, endButton, secondEndButton;
     private long tappedAt;
+    private int brand, deep, accent; // from the app's theme
+    private float size = 1; // of the tab only: the pop-up must stay readable
     private TextView status, snackText;
     private final List<Runnable> locating = new ArrayList<>();
     private boolean small;
@@ -97,6 +99,9 @@ public class TripService extends Service {
         if (live != null && live.tab != null) live.tab.setVisibility(on ? View.GONE : View.VISIBLE);
     }
 
+    /** The driver picked another theme, size or opacity. Can be called from any thread. */
+    static void lookChanged() { new Handler(Looper.getMainLooper()).post(() -> { if (live != null) live.applyLook(); }); }
+
     // ---------- service ----------
 
     @Override
@@ -107,6 +112,7 @@ public class TripService extends Service {
         super.onCreate();
         live = this;
         windows = getSystemService(WindowManager.class);
+        readLook();
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, getString(R.string.trip_channel), NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);
@@ -249,7 +255,7 @@ public class TripService extends Service {
         String text = n == 0 ? getString(R.string.trip_ready_text) : n == 1 ? line(on.get(0)) : "1: " + line(on.get(0)) + "\n2: " + line(on.get(1));
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_trip)
-                .setColor(getColor(R.color.teal))
+                .setColor(brand)
                 .setContentTitle(getString(n == 0 ? R.string.trip_ready : n == 1 ? R.string.trip_running : R.string.trip_running_two))
                 .setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
@@ -274,29 +280,48 @@ public class TripService extends Service {
 
     // ---------- floating tab ----------
 
+    private void readLook() {
+        JSONObject l = TripStore.look(this);
+        brand = Color.parseColor(l.optString("brand"));
+        deep = Color.parseColor(l.optString("deep"));
+        accent = Color.parseColor(l.optString("accent"));
+        size = l.optInt("size") / 100f;
+    }
+
+    private void applyLook() {
+        readLook();
+        if (tab != null) windows.removeView(tab);
+        tab = null;
+        showTab();
+        draw();
+    }
+
     private void showTab() {
         if (tab != null || !Settings.canDrawOverlays(this)) return;
         tab = column();
-        tab.setPadding(dp(8), 0, dp(8), dp(10));
+        tab.setPadding(sized(8), 0, sized(8), sized(10));
+        tab.setAlpha(TripStore.look(this).optInt("opacity") / 100f);
         View grip = new View(this);
         grip.setBackground(round(0x70FFFFFF, 2));
         LinearLayout handle = new LinearLayout(this);
         handle.setGravity(Gravity.CENTER);
-        handle.setMinimumHeight(dp(30));
-        handle.addView(grip, dp(30), dp(4));
+        handle.setMinimumHeight(Math.max(dp(30), sized(30))); // never too thin to grab
+        handle.addView(grip, sized(30), dp(4));
         handle.setContentDescription(getString(R.string.trip_handle));
-        startButton = button(R.string.start, R.color.gold, 0xFF2A1D00);
-        endButton = button(R.string.end, R.color.red, Color.WHITE);
-        secondEndButton = button(R.string.end, R.color.red, Color.WHITE);
+        startButton = button(R.string.start, accent, 0xFF2A1D00);
+        endButton = button(R.string.end, getColor(R.color.red), Color.WHITE);
+        secondEndButton = button(R.string.end, getColor(R.color.red), Color.WHITE);
+        for (Button b : new Button[]{endButton, secondEndButton}) b.setTextSize(16 * size);
         startButton.setOnClickListener(v -> { if (!doubleTap()) startTrip(); });
         endButton.setOnClickListener(v -> endNumber(0));
         secondEndButton.setOnClickListener(v -> endNumber(1));
         status = label(12, Typeface.BOLD);
+        status.setTextSize(12 * size);
         status.setGravity(Gravity.CENTER);
         tab.addView(handle, -1, -2);
         for (Button b : new Button[]{startButton, endButton, secondEndButton}) {
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(54));
-            p.bottomMargin = dp(6);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, sized(54));
+            p.bottomMargin = sized(6);
             tab.addView(b, p);
         }
         tab.addView(status, -1, -2);
@@ -304,7 +329,7 @@ public class TripService extends Service {
         handle.setOnTouchListener(drag);
         handle.setOnClickListener(v -> { small = !small; draw(); });
         status.setOnTouchListener(drag);
-        tabAt = window(dp(92));
+        tabAt = window(sized(92));
         tab.setVisibility(covered ? View.GONE : View.VISIBLE);
         windows.addView(tab, tabAt);
         placeTab();
@@ -328,9 +353,9 @@ public class TripService extends Service {
         boolean left = TripStore.isLeft(this);
         tabAt.gravity = Gravity.TOP | (left ? Gravity.LEFT : Gravity.RIGHT);
         tabAt.y = Math.round(TripStore.height(this) * getResources().getDisplayMetrics().heightPixels);
-        float r = dp(20);
+        float r = sized(20);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(getColor(R.color.teal));
+        g.setColor(brand);
         g.setStroke(dp(1), 0x40FFFFFF); // keeps its edge on dark maps
         g.setCornerRadii(left ? new float[]{0, 0, r, r, r, r, 0, 0} : new float[]{r, r, 0, 0, 0, 0, r, r});
         tab.setBackground(g);
@@ -372,7 +397,7 @@ public class TripService extends Service {
             // small: only what the driver needs next
             startButton.setVisibility(n == TripStore.MOST || (small && n > 0) ? View.GONE : View.VISIBLE);
             startButton.setText(n == 0 ? R.string.start : R.string.start_second);
-            startButton.setTextSize(n == 0 ? 16 : 14);
+            startButton.setTextSize((n == 0 ? 16 : 14) * size);
             endButton.setVisibility(small && n == 0 ? View.GONE : View.VISIBLE);
             endButton.setText(endText(0, n));
             endButton.setEnabled(n > 0);
@@ -399,12 +424,12 @@ public class TripService extends Service {
         boolean ended = TripStore.get(this, id).has("e");
         snack = column();
         snack.setPadding(dp(16), dp(12), dp(12), dp(12));
-        snack.setBackground(round(0xFF151B1A, 16));
+        snack.setBackground(round(deep, 16));
         snackText = label(15, Typeface.NORMAL);
         snack.addView(snackText, -1, -2);
         LinearLayout row = new LinearLayout(this);
         row.setPadding(0, dp(10), 0, 0);
-        Button undo = button(R.string.undo, R.color.grey, Color.WHITE);
+        Button undo = button(R.string.undo, 0x33FFFFFF, Color.WHITE);
         undo.setOnClickListener(v -> {
             if (ended) TripStore.resume(this, id); else TripStore.remove(this, id);
             closeSnack();
@@ -412,10 +437,10 @@ public class TripService extends Service {
         });
         row.addView(undo, rowItem());
         if (ended) {
-            Button later = button(R.string.later, R.color.grey, Color.WHITE);
+            Button later = button(R.string.later, 0x33FFFFFF, Color.WHITE);
             later.setOnClickListener(v -> closeSnack());
             row.addView(later, rowItem());
-            Button add = button(R.string.add_fare, R.color.gold, 0xFF2A1D00);
+            Button add = button(R.string.add_fare, accent, 0xFF2A1D00);
             add.setOnClickListener(v -> addFare(id));
             row.addView(add, rowItem());
         }
@@ -514,7 +539,7 @@ public class TripService extends Service {
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setStateListAnimator(null);
-        b.setBackground(round(getColor(color), 14));
+        b.setBackground(round(color, 14));
         return b;
     }
 
@@ -524,6 +549,9 @@ public class TripService extends Service {
         g.setCornerRadius(dp(radius));
         return g;
     }
+
+    /** dp for the tab, in the size the driver chose. */
+    private int sized(int v) { return Math.round(dp(v) * size); }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 }
