@@ -18,6 +18,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -52,14 +53,14 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * The floating Start and End buttons, and the same buttons in a notification.
+ * The floating Start and End buttons, and the same buttons in a notification. Two trips can run at the same time.
  * Runs as a foreground service of type location, so it can read the location while another app is in front.
  * It must be started while FareFlow is on screen: Android refuses the location otherwise.
  */
 public class TripService extends Service {
     private static final String START = "start", END = "end", OFF = "off", CHANNEL = "trip";
     private static final int NOTE = 1;
-    private static final long FIX_TIME = 25_000, HIDDEN_TIME = 45_000;
+    private static final long FIX_TIME = 25_000, HIDDEN_TIME = 45_000, DOUBLE_TAP = 1_000;
 
     private static TripService live;
 
@@ -67,7 +68,8 @@ public class TripService extends Service {
     private WindowManager windows;
     private LinearLayout tab, snack;
     private WindowManager.LayoutParams tabAt;
-    private Button startButton, endButton;
+    private Button startButton, endButton, secondEndButton;
+    private long tappedAt;
     private TextView status, snackText;
     private final List<Runnable> locating = new ArrayList<>();
     private boolean small;
@@ -123,7 +125,7 @@ public class TripService extends Service {
         }
         String action = intent == null ? null : intent.getAction();
         if (START.equals(action)) startTrip();
-        else if (END.equals(action)) endTrip();
+        else if (END.equals(action) && intent.getData() != null) endTrip(intent.getData().getSchemeSpecificPart());
         else if (OFF.equals(action)) {
             TripStore.setOn(this, false);
             if (MainActivity.live != null) MainActivity.live.pushTrips();
@@ -156,17 +158,16 @@ public class TripService extends Service {
     // ---------- trips ----------
 
     private void startTrip() {
-        if (TripStore.running(this) != null) return;
+        if (TripStore.running(this).size() >= TripStore.MOST) return;
         String id = TripStore.start(this);
         locate(id, "from");
         showSnack(id, 8000);
         changed();
     }
 
-    private void endTrip() {
-        JSONObject t = TripStore.running(this);
-        if (t == null) return;
-        String id = t.optString("id");
+    private void endTrip(String id) {
+        JSONObject t = TripStore.get(this, id);
+        if (t == null || t.has("e")) return; // tapped on an old notification
         TripStore.end(this, id);
         locate(id, "to");
         showSnack(id, 15000);
@@ -243,23 +244,30 @@ public class TripService extends Service {
     // ---------- notification ----------
 
     private Notification notification() {
-        JSONObject t = TripStore.running(this);
+        List<JSONObject> on = TripStore.running(this);
+        int n = on.size();
+        String text = n == 0 ? getString(R.string.trip_ready_text) : n == 1 ? line(on.get(0)) : "1: " + line(on.get(0)) + "\n2: " + line(on.get(1));
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_trip)
                 .setColor(getColor(R.color.teal))
-                .setContentTitle(getString(t == null ? R.string.trip_ready : R.string.trip_running))
-                .setContentText(t == null ? getString(R.string.trip_ready_text) : line(t))
+                .setContentTitle(getString(n == 0 ? R.string.trip_ready : n == 1 ? R.string.trip_running : R.string.trip_running_two))
+                .setContentText(text)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .setOngoing(true).setSilent(true).setShowWhen(t != null)
-                .addAction(0, getString(t == null ? R.string.start : R.string.end), action(t == null ? START : END));
-        if (t != null) b.setWhen(t.optLong("s")).setUsesChronometer(true);
-        else b.addAction(0, getString(R.string.turn_off), action(OFF));
+                .setOngoing(true).setSilent(true).setShowWhen(n == 1);
+        for (int i = 0; i < n; i++) b.addAction(0, endText(i, n), action(END, on.get(i).optString("id")));
+        if (n < TripStore.MOST) b.addAction(0, getString(n == 0 ? R.string.start : R.string.start_second), action(START, ""));
+        if (n == 0) b.addAction(0, getString(R.string.turn_off), action(OFF, ""));
+        if (n == 1) b.setWhen(on.get(0).optLong("s")).setUsesChronometer(true);
         return b.build();
     }
 
-    private PendingIntent action(String a) {
-        Intent i = new Intent(this, TripService.class).setAction(a);
+    /** "End", or "End 1" and "End 2" while two trips run. */
+    private String endText(int i, int n) { return n < 2 ? getString(R.string.end) : getString(R.string.end_number, i + 1); }
+
+    private PendingIntent action(String a, String trip) {
+        Intent i = new Intent(this, TripService.class).setAction(a).setData(Uri.fromParts("trip", trip, null));
         return Build.VERSION.SDK_INT >= 26 ? PendingIntent.getForegroundService(this, 0, i, PendingIntent.FLAG_IMMUTABLE)
                 : PendingIntent.getService(this, 0, i, PendingIntent.FLAG_IMMUTABLE);
     }
@@ -279,12 +287,14 @@ public class TripService extends Service {
         handle.setContentDescription(getString(R.string.trip_handle));
         startButton = button(R.string.start, R.color.gold, 0xFF2A1D00);
         endButton = button(R.string.end, R.color.red, Color.WHITE);
-        startButton.setOnClickListener(v -> startTrip());
-        endButton.setOnClickListener(v -> endTrip());
+        secondEndButton = button(R.string.end, R.color.red, Color.WHITE);
+        startButton.setOnClickListener(v -> { if (!doubleTap()) startTrip(); });
+        endButton.setOnClickListener(v -> endNumber(0));
+        secondEndButton.setOnClickListener(v -> endNumber(1));
         status = label(12, Typeface.BOLD);
         status.setGravity(Gravity.CENTER);
         tab.addView(handle, -1, -2);
-        for (Button b : new Button[]{startButton, endButton}) {
+        for (Button b : new Button[]{startButton, endButton, secondEndButton}) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(54));
             p.bottomMargin = dp(6);
             tab.addView(b, p);
@@ -298,6 +308,19 @@ public class TripService extends Service {
         tab.setVisibility(covered ? View.GONE : View.VISIBLE);
         windows.addView(tab, tabAt);
         placeTab();
+    }
+
+    private void endNumber(int i) {
+        List<JSONObject> on = TripStore.running(this);
+        if (i < on.size() && !doubleTap()) endTrip(on.get(i).optString("id"));
+    }
+
+    /** The buttons change place after a tap, so a second tap right after it would hit a different one. */
+    private boolean doubleTap() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - tappedAt < DOUBLE_TAP) return true;
+        tappedAt = now;
+        return false;
     }
 
     private void placeTab() {
@@ -339,21 +362,29 @@ public class TripService extends Service {
 
     private final Runnable tick = this::draw;
 
-    /** Makes the tab, the pop-up and the notification match the current trip. */
+    /** Makes the tab, the pop-up and the notification match the trips under way. */
     private void draw() {
-        JSONObject t = TripStore.running(this);
+        List<JSONObject> on = TripStore.running(this);
+        int n = on.size();
         main.removeCallbacks(tick);
-        if (t != null) main.postDelayed(tick, 20_000);
+        if (n > 0) main.postDelayed(tick, 20_000);
         if (tab != null) {
-            startButton.setEnabled(t == null);
-            endButton.setEnabled(t != null);
-            // small: only the button that can be used now
-            startButton.setVisibility(small && t != null ? View.GONE : View.VISIBLE);
-            endButton.setVisibility(small && t == null ? View.GONE : View.VISIBLE);
-            for (Button b : new Button[]{startButton, endButton}) b.setAlpha(b.isEnabled() ? 1 : 0.3f);
-            String from = place(t, "from");
-            status.setText(t == null ? getString(R.string.trip_tab_ready)
-                    : minutes(t.optLong("s"), System.currentTimeMillis()) + (from == null ? "" : "\n" + getString(R.string.trip_from, from)));
+            // small: only what the driver needs next
+            startButton.setVisibility(n == TripStore.MOST || (small && n > 0) ? View.GONE : View.VISIBLE);
+            startButton.setText(n == 0 ? R.string.start : R.string.start_second);
+            startButton.setTextSize(n == 0 ? 16 : 14);
+            endButton.setVisibility(small && n == 0 ? View.GONE : View.VISIBLE);
+            endButton.setText(endText(0, n));
+            endButton.setEnabled(n > 0);
+            endButton.setTextColor(n > 0 ? Color.WHITE : 0x80FFFFFF);
+            endButton.setBackground(round(n > 0 ? getColor(R.color.red) : 0x1CFFFFFF, 14));
+            secondEndButton.setVisibility(n == 2 ? View.VISIBLE : View.GONE);
+            secondEndButton.setText(endText(1, n));
+            long now = System.currentTimeMillis();
+            String from = n == 1 ? place(on.get(0), "from") : null;
+            status.setText(n == 0 ? getString(R.string.trip_tab_ready)
+                    : n == 1 ? minutes(on.get(0).optLong("s"), now) + (from == null ? "" : "\n" + getString(R.string.trip_from, from))
+                    : "1: " + minutes(on.get(0).optLong("s"), now) + "\n2: " + minutes(on.get(1).optLong("s"), now));
         }
         drawSnack();
         getSystemService(NotificationManager.class).notify(NOTE, notification());
@@ -373,16 +404,20 @@ public class TripService extends Service {
         snack.addView(snackText, -1, -2);
         LinearLayout row = new LinearLayout(this);
         row.setPadding(0, dp(10), 0, 0);
+        Button undo = button(R.string.undo, R.color.grey, Color.WHITE);
+        undo.setOnClickListener(v -> {
+            if (ended) TripStore.resume(this, id); else TripStore.remove(this, id);
+            closeSnack();
+            changed();
+        });
+        row.addView(undo, rowItem());
         if (ended) {
-            row.addView(button(R.string.later, R.color.grey, Color.WHITE), rowItem());
+            Button later = button(R.string.later, R.color.grey, Color.WHITE);
+            later.setOnClickListener(v -> closeSnack());
+            row.addView(later, rowItem());
             Button add = button(R.string.add_fare, R.color.gold, 0xFF2A1D00);
             add.setOnClickListener(v -> addFare(id));
             row.addView(add, rowItem());
-            row.getChildAt(0).setOnClickListener(v -> closeSnack());
-        } else {
-            Button undo = button(R.string.undo, R.color.grey, Color.WHITE);
-            undo.setOnClickListener(v -> { TripStore.remove(this, id); closeSnack(); changed(); });
-            row.addView(undo, rowItem());
         }
         snack.addView(row, -1, -2);
         int w = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(440));
@@ -404,8 +439,11 @@ public class TripService extends Service {
         if (snack == null) return;
         JSONObject t = TripStore.get(this, snackTrip);
         if (t == null) return; // the page has it already: keep the last text
+        List<JSONObject> on = TripStore.running(this);
+        boolean second = on.size() == 2 && on.get(1).optString("id").equals(snackTrip);
         snackText.setText(t.has("e") ? getString(R.string.trip_logged, minutes(t.optLong("s"), t.optLong("e"))) + "\n" + line(t)
-                : getString(R.string.trip_started) + "\n" + line(t));
+                + (on.isEmpty() ? "" : "\n" + getString(R.string.trip_other_running))
+                : getString(second ? R.string.trip_started_second : R.string.trip_started) + "\n" + line(t));
     }
 
     private final Runnable closeSnack = this::closeSnack;

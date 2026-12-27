@@ -862,14 +862,14 @@ function tripDay(t) {
 const loggedTrip = () => S.trips.find(t => t.id === fTrip);
 function drawTrips() {
   const el = $('#tripPick'), edited = S.entries.find(x => x.id === $('#editId').value);
-  const done = S.trips.filter(t => t.e).sort((a, b) => b.s - a.s), now = S.trips.find(t => !t.e);
-  el.hidden = fType !== 'income' || fBonus || !!edited?.trip || !(done.length || now);
+  const done = S.trips.filter(t => t.e).sort((a, b) => b.s - a.s), now = S.trips.filter(t => !t.e).sort((a, b) => a.s - b.s);
+  el.hidden = fType !== 'income' || fBonus || !!edited?.trip || !(done.length || now.length);
   if (el.hidden) return;
   if (!loggedTrip()) fTrip = null;
   const shown = tripsAll ? done : done.filter((t, i) => i < 3 || t.id === fTrip);
   const day = t => { const k = iso(new Date(t.s)); return k === today() ? '' : `${nice(parse(k))}, `; };
   el.innerHTML = `<div class="tripHead">Trips without a fare</div>`
-    + (now ? `<p class="tripNow"><i></i>On a trip since ${hm(now.s)}${now.from?.p ? ' from ' + esc(now.from.p) : ''}</p>` : '')
+    + now.map((t, i) => `<p class="tripNow"><i></i>${now.length > 1 ? `Trip ${i + 1}` : 'On a trip'} since ${hm(t.s)}${t.from?.p ? ' from ' + esc(t.from.p) : ''}</p>`).join('')
     + shown.map(t => `<button type="button" class="tripRow ${t.id === fTrip ? 'on' : ''}" data-trip="${esc(t.id)}" aria-pressed="${t.id === fTrip}"><span><b>${esc(tripPlaces(t))}</b><small>${day(t)}${tripSpan(t)}</small></span><small>${dur(t.e - t.s)}</small></button>`).join('')
     + `<div class="tripFoot">${done.length > shown.length ? `<button type="button" class="link" id="tripsMore">Show all ${done.length}</button>` : ''}${fTrip ? '<button type="button" class="link tripDel" id="tripDel">Delete this trip</button>' : ''}</div>`;
   el.querySelectorAll('[data-trip]').forEach(b => b.onclick = () => pickTrip(b.dataset.trip === fTrip ? null : b.dataset.trip));

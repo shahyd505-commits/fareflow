@@ -57,11 +57,26 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   go(4.1888, 73.5274); await sleep(3000); tapTab(END); await sleep(2000); await shot('t5-ended');
   await until(async () => { go(4.1888, 73.5274); return (await js('FF.S.trips[0].to?.p')) === 'T 1'; }, 'End logs the time and place', 12);
   const n = floating().note; ok(!!n, 'pop-up offers to add the fare');
-  if (n) { tap(n[0] + (n[2] - n[0]) * 0.75, n[3] - 35 * px); await sleep(3000); }
+  if (n) { tap(n[0] + (n[2] - n[0]) * 0.83, n[3] - 35 * px); await sleep(3000); }
   ok(front() && await js('document.querySelector("#tripPick .on b")?.textContent') === 'Malé to T 1', 'Add fare opens the form with the trip picked'); await shot('t6-form');
   await js('document.querySelector("#amount").value = "75"; document.querySelector("#saveBtn").click()'); await sleep(500);
   ok(await js('(() => { const e = FF.S.entries[0]; return e.amount === 75 && e.trip.from.p === "Malé" && e.trip.to.p === "T 1" && !FF.S.trips.length; })()'), 'the fare keeps the trip');
   await sleep(33000); ok(await js('FFTrips.fromPhone(), FF.S.trips.length') === 0 && !(await trips()).length, 'and the phone lets go of it');
+
+  // two trips at the same time
+  const open = async () => (await trips()).filter(t => !t.e).map(t => t.id);
+  adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000);
+  tapTab(START); await sleep(2500); tapTab(START); await sleep(1500);
+  const [one, two] = await open(); ok(!!one && !!two && (await open()).length === 2, 'Start 2nd runs a second trip'); await shot('t6b-two');
+  const note = adb('shell', 'dumpsys notification --noredact'); ok(note.includes('On two trips') && note.includes('End 2'), 'the notification shows both');
+  tapTab(END); await sleep(2000); ok((await open()).join() === one, 'End 2 ends only the second'); await shot('t6c-one-left');
+  const w = floating().note; ok(!!w, 'with Undo'); if (w) tap(w[0] + (w[2] - w[0]) * 0.17, w[3] - 35 * px); await sleep(1500);
+  ok((await open()).join() === [one, two].join(), 'Undo sets it running again');
+  const [x0, y0, x1] = floating().tab, at = `input tap ${Math.round((x0 + x1) / 2)} ${Math.round(y0 + START * px)}`;
+  adb('shell', `${at}; ${at}`); await sleep(2000);
+  ok((await open()).join() === two && (await trips()).length === 2, 'End 1 ends only the first, and a double tap does nothing more');
+  tapTab(END); await sleep(2000); ok(!(await open()).length && await js('FF.S.trips.filter(t => t.e).length') === 2, 'both end up as separate trips in the app');
+  await js('FF.S.trips.forEach(t => FFTrips.forget(t.id)); FF.S.trips = []; FF.save()'); await sleep(16000);
 
   // drag to the other side, then undo
   adb('shell', 'input keyevent 3'); await sleep(1500);
