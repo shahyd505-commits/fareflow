@@ -73,7 +73,7 @@ function card() {
     + (!p.on ? '' : !p.place ? need('Allow precise location, so a trip can log where it started and ended.', 'Allow location', 'tripAllow')
       : !p.over ? need(`The buttons can’t float over other apps yet.${p.note ? ' Until then, use Start and End in the FareFlow notification.' : ''}`, 'Allow over other apps', 'tripAllow')
         + `<p class="muted">Does Android refuse? Open App info, tap ⋮ at the top right, choose “Allow restricted settings”, then try again.</p><button type="button" id="tripInfo">Open App info</button>`
-      : '<p class="muted">Open another app to see them. Drag the buttons by the line at the top. Tap the line to make them smaller.</p>'
+      : '<p class="muted">Open another app to see them. Drag the buttons by the line at the top. Tap the line to make them smaller. For two passengers at once, tap Start 2nd.</p>'
         + (p.note ? '' : need('Notifications are off, so there is no backup when a ride app hides the buttons.', 'Allow notifications', 'tripInfo')));
   $('#tripSwitch').onclick = () => { phone.setTripTab(!p.on); setTimeout(card, 150); };
   if ($('#tripAllow')) $('#tripAllow').onclick = () => phone.setTripTab(true);

@@ -41,6 +41,10 @@ module.exports = async ({ device, srv, ok, shot, live, addIncome, OUT }) => {
   const save = async () => { await page.click('#saveBtn'); await page.waitForTimeout(300); };
   await add();
   ok((await page.$$('.tripRow')).length === 2 && (await page.textContent('.tripNow')).includes('from Malé'), 'fare form lists trips without a fare and the one under way');
+  await page.evaluate(m => { phone.list.push({ id: 't4', s: phone.list[0].s + m }); FFTrips.fromPhone(); }, M);
+  const both = await page.$$eval('.tripNow', l => l.map(p => p.textContent));
+  ok(both.length === 2 && both[0].startsWith('Trip 1 since') && both[0].includes('from Malé') && both[1].startsWith('Trip 2 since'), 'two trips under way are both listed');
+  await page.evaluate(() => { phone.list.pop(); FFTrips.fromPhone(); });
   await page.click('[data-trip=t1]');
   ok((await page.getAttribute('#routeChips .on', 'aria-label')) === 'Malé × T 1' && (await page.inputValue('#date')) === '2026-12-26', 'picking a trip selects its route and the day of its shift');
   await page.evaluate(() => { document.querySelector('main').scrollTop = 0; }); await shot(page, 'trip-pick');

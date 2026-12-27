@@ -14,7 +14,9 @@
     <!-- floating trip buttons -->
     <string name="trip_channel">Trip buttons</string>
     <string name="start">Start</string>
+    <string name="start_second">Start 2nd</string>
     <string name="end">End</string>
+    <string name="end_number">End %1$d</string>
     <string name="turn_off">Turn off</string>
     <string name="undo">Undo</string>
     <string name="later">Later</string>
@@ -24,7 +26,10 @@
     <string name="trip_ready">Ready for the next trip</string>
     <string name="trip_ready_text">Tap Start when the passenger gets in</string>
     <string name="trip_running">On a trip</string>
+    <string name="trip_running_two">On two trips</string>
     <string name="trip_started">Trip started</string>
+    <string name="trip_started_second">Second trip started</string>
+    <string name="trip_other_running">Your other trip is still running</string>
     <string name="trip_logged">Trip logged, %1$s</string>
     <string name="trip_from">from %1$s</string>
     <string name="trip_from_to">%1$s to %2$s</string>

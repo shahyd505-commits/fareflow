@@ -8,6 +8,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Trips logged with the Start and End buttons, kept on the phone until the web page has saved them.
  * A trip is { id, s, e, from, to }: start and end in ms, and places as { lat, lng, acc, p } where p is the name.
@@ -15,14 +18,15 @@ import org.json.JSONObject;
 final class TripStore {
     private static final long FIX_TIME = 30_000; // how long the end location may still arrive after End
 
+    static final int MOST = 2; // trips that can run at the same time
+
     private TripStore() { }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("trips", Context.MODE_PRIVATE); }
 
     static boolean isOn(Context c) { return prefs(c).getBoolean("on", false); }
     static void setOn(Context c, boolean on) {
-        JSONObject t = on ? null : running(c);
-        if (t != null) end(c, t.optString("id")); // without the buttons it could never be ended
+        if (!on) for (JSONObject t : running(c)) end(c, t.optString("id")); // without the buttons they could never be ended
         prefs(c).edit().putBoolean("on", on).apply();
     }
 
@@ -63,10 +67,12 @@ final class TripStore {
 
     static synchronized JSONObject get(Context c, String id) { return find(list(c), id); }
 
-    static synchronized JSONObject running(Context c) {
+    /** Trips under way, the one started first comes first. */
+    static synchronized List<JSONObject> running(Context c) {
         JSONArray a = list(c);
-        for (int i = 0; i < a.length(); i++) if (!a.optJSONObject(i).has("e")) return a.optJSONObject(i);
-        return null;
+        List<JSONObject> r = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) if (!a.optJSONObject(i).has("e")) r.add(a.optJSONObject(i));
+        return r;
     }
 
     static synchronized String start(Context c) {
@@ -88,12 +94,22 @@ final class TripStore {
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
+    /** Undo after End: the trip runs again. */
+    static synchronized void resume(Context c, String id) {
+        JSONArray a = list(c);
+        JSONObject t = find(a, id);
+        if (t == null) return;
+        t.remove("e");
+        t.remove("to");
+        save(c, a);
+    }
+
     /** key is "from" or "to". */
     static synchronized void setPlace(Context c, String id, String key, Location l) {
         try {
             JSONArray a = list(c);
             JSONObject t = find(a, id);
-            if (t == null) return; // undone, or deleted in the app
+            if (t == null || (key.equals("to") && !t.has("e"))) return; // undone, or deleted in the app
             JSONObject p = new JSONObject().put("lat", round(l.getLatitude())).put("lng", round(l.getLongitude())).put("acc", Math.round(l.getAccuracy()));
             String name = nameOf(c, l);
             if (name != null) p.put("p", name);
