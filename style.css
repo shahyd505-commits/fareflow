@@ -542,3 +542,27 @@ input[type=time]{background:var(--card);border:1px solid var(--line);border-radi
 .bPages canvas{display:block;width:100%;height:auto;margin:0 auto 12px;border-radius:14px;border:1px solid var(--line)}
 .dateHint{display:block;margin-top:6px;font-size:12px;font-weight:600;color:var(--tabOn,var(--brand))}
 .dateHint[hidden]{display:none}
+
+/* productivity: online time on trips */
+#prodCard [data-tip=prod]{cursor:pointer}
+.prodTop{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+.prodTop b{font-size:24px;font-weight:750;letter-spacing:-.6px}
+.prodTop span{font-size:12.5px;color:var(--muted)}
+.strip{position:relative;height:14px;border-radius:5px;background:var(--seg);overflow:hidden;margin-top:6px}
+.strip i{position:absolute;top:0;bottom:0;min-width:2px;border-radius:3px;background:var(--brand)}
+.prodKey{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:12px;color:var(--muted)}
+.prodKey span{display:inline-flex;align-items:center;gap:6px}
+.prodKey b{color:var(--ink);font-variant-numeric:tabular-nums}
+.prodKey i{width:9px;height:9px;border-radius:3px;background:var(--brand)}
+.prodKey i.w{background:var(--seg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--muted) 45%,transparent)}
+.prodH{margin:16px 0 8px;font-size:12.5px;font-weight:650}
+.hourCols{display:flex;gap:2px;margin:6px 0}
+.hc{flex:1;min-width:0}
+#prodCard .hc{cursor:pointer}
+.hcB{display:flex;align-items:flex-end;height:64px;border-radius:4px;background:var(--seg);overflow:hidden}
+.hcB i{display:block;width:100%;border-radius:4px 4px 0 0;background:var(--brand)}
+.hc.none .hcB{opacity:.45}
+.hc small{display:block;height:14px;margin-top:4px;font-size:10px;color:var(--muted);white-space:nowrap}
+.prodHint{margin:10px 0 0;font-size:12px;color:var(--muted)}
+.prodHint:first-child{margin-top:0}
+[data-theme=night] :is(.strip i,.hcB i,.prodKey i:not(.w)){background:var(--glow)}

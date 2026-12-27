@@ -602,6 +602,9 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   // 22. trips from the Android app's Start and End buttons
   await require('./trips.js')({ device, srv, ok, shot, live, addIncome, OUT });
 
+  // 23-26. productivity
+  await require('./productivity.js')({ device, ok, shot });
+
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
 
