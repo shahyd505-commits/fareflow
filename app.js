@@ -477,7 +477,7 @@ function tripSpans() {
     if (e.start && !during(s, end) && during(s + 864e5, end + 864e5)) { s += 864e5; end += 864e5; }
     out.push({ s, e: end, entry: e });
   });
-  S.trips.forEach(t => out.push({ s: t.s, e: t.e || Date.now() }));
+  S.trips.forEach(t => out.push({ s: t.s, e: t.e || Date.now(), open: !!t.e })); // open: finished, no fare picked it yet
   return out.sort((a, b) => a.s - b.s);
 }
 // Two trips at once share their minutes, so overlapping times are merged and never counted twice.
@@ -490,14 +490,21 @@ const spanMs = a => a.reduce((t, x) => t + x.e - x.s, 0);
 // Only days where at least half the trips have times are measured: the rest would look idle when they were not.
 function productivity(lo, hi) {
   const spans = tripSpans(), days = new Map();
-  const w = { on: 0, busy: 0, trips: 0, missing: 0, days: 0, skipped: 0, waits: [], shifts: [], hours: [...Array(24)].map(() => ({ on: 0, busy: 0 })) };
+  const w = { on: 0, busy: 0, trips: 0, missing: 0, days: 0, skipped: 0, loose: [], waits: [], shifts: [], hours: [...Array(24)].map(() => ({ on: 0, busy: 0 })) };
   shiftsOn(lo, hi).forEach(x => { if (!days.has(x.date)) days.set(x.date, []); days.get(x.date).push({ s: x.start, e: x.end || Date.now(), live: !x.end }); });
   let fares = 0, fareMs = 0;
   const byHour = (key, a) => a.forEach(({ s, e }) => { while (s < e) { const d = new Date(s), next = Math.min(e, d.setMinutes(60, 0, 0)); w.hours[new Date(s).getHours()][key] += next - s; s = next; } });
   for (const [date, shifts] of days) {
     const inShift = shifts.map(x => spans.filter(t => t.s < x.e && t.e > x.s).map(t => ({ ...t, s: Math.max(t.s, x.s), e: Math.min(t.e, x.e) })));
-    const timed = new Set(inShift.flat().map(t => t.entry?.id || t)), missing = inRange(date, date).filter(e => tripsOf(e) && !timed.has(e.id)).reduce((t, e) => t + tripsOf(e), 0);
-    if (!timed.size || missing > timed.size) { w.skipped++; w.missing += lo === hi ? missing : 0; w.trips += lo === hi ? timed.size : 0; continue; }
+    const timed = new Set(inShift.flat().map(t => t.entry?.id || t)), open = new Set(inShift.flat().filter(t => t.open).map(t => t.s)).size;
+    // fares that no trip time was found for. why: 'offline' (it has times, but outside the online time), 'link' (a logged trip
+    // of this shift still has no fare, so it is probably this one and its minutes are already counted) or 'none'
+    const loose = inRange(date, date).filter(e => tripsOf(e) && !timed.has(e.id)).sort((a, b) => a.ts - b.ts).map(e => ({ e, why: spans.some(t => t.entry === e) ? 'offline' : 'none' }));
+    const noTime = loose.filter(x => x.why === 'none');
+    if (open) noTime.forEach(x => x.why = 'link');
+    const missing = Math.max(0, noTime.reduce((t, x) => t + tripsOf(x.e), 0) - open);
+    if (!timed.size || missing > timed.size) { w.skipped++; if (lo === hi) { w.missing += missing; w.trips += timed.size; w.loose.push(...loose); } continue; }
+    w.loose.push(...loose);
     w.days++; w.trips += timed.size; w.missing += missing;
     const paid = new Map();
     shifts.forEach((x, i) => {
@@ -539,25 +546,38 @@ function hourCols(w, tap) {
   return `<div class="hourCols">${hs.map((h, i) => { const p = hourPct(w.hours[h]);
     return `<span class="hc${p === null ? ' none' : ''}" ${tap ? `data-tip="prodHour" data-arg="${h}" role="button" tabindex="0" ` : ''}aria-label="${hourSpan(h)}: ${p === null ? 'too little time online' : p + '%'}"><span class="hcB"><i style="height:${p || 0}%"></i></span><small>${i % step ? '' : hourName(h)}</small></span>`; }).join('')}</div>`;
 }
-const prodNote = w => w.missing ? `${w.missing} trip${w.missing === 1 ? ' has' : 's have'} no Start and End time, so the real figure is higher.` : '';
+// The fares behind the note, each opening its own form, where a logged trip can be picked for it.
+const looseWhy = { none: 'No Start and End time', link: 'Pick its logged trip', offline: 'Driven while offline' };
+function prodNote(w) {
+  const n = why => w.loose.filter(x => x.why === why).length, off = n('offline'), link = n('link'), many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
+  const text = [w.missing ? `${many(w.missing, 'trip has', 'trips have')} no Start and End time, so the real figure is higher.` : '',
+    link ? `${many(link, 'fare is', 'fares are')} not matched to a logged trip yet.` : '',
+    off ? `${many(off, 'trip', 'trips')} driven while offline left out.` : ''].filter(Boolean).join(' ');
+  return !w.loose.length ? '' : `<details class="loose"><summary>${text} <u>Show</u></summary>${w.loose.map(({ e, why }) =>
+    `<button type="button" data-fix="${esc(e.id)}"><span><b>${esc(appName(e.app))} · ${esc(tripText(e, 'No route'))}</b><small>${nice(parse(e.date))}${tm(e) ? `, ${e.trip || e.start ? '' : 'saved '}${tm(e)}` : ''} · ${looseWhy[why]}</small></span><b>${fmt(e.amount)}</b></button>`).join('')}</details>`;
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-fix]'); if (!b) return;
+  closePop(); closeReport(); openEdit(b.dataset.fix);
+});
 const prodRows = w => kv('On trips', dur(w.busy)) + kv('Without a passenger', dur(w.on - w.busy))
   + (w.waits.length ? kv('Average wait', dur(w.avgWait)) + kv('Longest wait', `${dur(w.longest.e - w.longest.s)} <em>${w.days > 1 ? nice(new Date(w.longest.s)) + ', ' : ''}${hm(w.longest.s)}</em>`) : '')
   + (w.perTripHour ? kv('Fares per trip hour', fmt(w.perTripHour)) : '');
-const prodSec = (w, chart) => w.ok ? sec('Productivity', kv('Online time on trips', w.pct + '%') + chart(w) + prodRows(w) + (prodNote(w) ? `<p class="pTxt">${prodNote(w)}</p>` : '')) : '';
+const prodSec = (w, chart) => w.ok ? sec('Productivity', kv('Online time on trips', w.pct + '%') + chart(w) + prodRows(w) + prodNote(w)) : '';
 function drawProductivity(lo, hi) {
   const w = productivity(lo, hi), canTime = !!window.FareFlowAndroid?.tripTab || w.trips > 0;
   $('#prodSect').hidden = !w.ok && !(canTime && w.skipped);
   if ($('#prodSect').hidden) return;
   if (!w.ok) {
-    $('#prodCard').innerHTML = `<p class="prodHint">${period === 'day' && w.trips ? `Only ${w.trips} of ${w.trips + w.missing} trips have a Start and End time, too few to measure this shift.` : `No trips with a Start and End time ${period === 'day' ? 'on this shift' : 'in this period'} yet.`} Tap Start and End on every trip to see how much of your online time earns money.</p>`;
+    $('#prodCard').innerHTML = `<p class="prodHint">${period === 'day' && w.trips ? `Only ${w.trips} of ${w.trips + w.missing} trips have a Start and End time, too few to measure this shift.` : `No trips with a Start and End time ${period === 'day' ? 'on this shift' : 'in this period'} yet.`} Tap Start and End on every trip to see how much of your online time earns money.</p>${prodNote(w)}`;
     return;
   }
-  const note = [prodNote(w), w.skipped ? `${w.skipped} day${w.skipped === 1 ? '' : 's'} without enough trip times left out.` : ''].filter(Boolean).join(' ');
+  const note = w.skipped ? `${w.skipped} day${w.skipped === 1 ? '' : 's'} without enough trip times left out.` : '';
   $('#prodCard').innerHTML = `<div data-tip="prod" role="button" tabindex="0"><div class="prodTop"><b>${w.pct}%</b><span>of your online time was on trips</span></div>
       ${period === 'day' ? shiftStrips(w) : `<div class="strip" role="img" aria-label="${w.pct}% on trips"><i style="left:0;width:${w.pct}%"></i></div>`}
       <div class="prodKey"><span><i></i>On trips <b>${dur(w.busy)}</b></span><span><i class="w"></i>No passenger <b>${dur(w.on - w.busy)}</b></span></div></div>`
     + (period === 'day' ? '' : `<h3 class="prodH">Busy by hour of the day</h3>${hourCols(w, true)}`)
-    + (note ? `<p class="prodHint">${note}</p>` : '');
+    + prodNote(w) + (note ? `<p class="prodHint">${note}</p>` : '');
 }
 function periodStats() {
   const r = range(), pr = prevRange(r);

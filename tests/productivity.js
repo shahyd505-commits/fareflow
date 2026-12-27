@@ -67,6 +67,20 @@ module.exports = async ({ device, ok, shot }) => {
     ok((await text(page, '#rContent')).includes('Online time on trips 54%'), 'month report has productivity');
     await ctx.close(); }
 
+  // 25b. which trips the note means: saved without picking the logged trip, driven while offline, never timed
+  { const { ctx, page } = await device(false, { ...base, shifts: [{ id: 's', date: iso(day(1)), start: at(1, 18), end: at(1, 22) }],
+      entries: [fare('a', 1, at(1, 18), at(1, 19)), fare('off', 1, at(1, 15), at(1, 16)), fare('typed', 1)],
+      trips: [{ id: 'w', s: at(1, 20), e: at(1, 21) }] });
+    await back(page, 1); let c = await text(page, '#prodCard');
+    ok(c.includes('50%') && !c.includes('real figure') && c.includes('1 fare is not matched') && c.includes('1 trip driven while offline'), 'a fare whose logged trip was not picked is not called untimed: ' + c);
+    await page.click('#prodCard .loose summary'); c = await text(page, '#prodCard');
+    ok((await page.$$('#prodCard [data-fix]')).length === 2 && c.includes('Pick its logged trip') && c.includes('Driven while offline'), 'the note lists those fares and why: ' + c);
+    await page.click('[data-fix=typed]'); await page.waitForTimeout(200);
+    ok(await page.inputValue('#editId') === 'typed' && await page.isVisible('.tripRow'), 'tapping one opens it with the logged trips');
+    await page.click('.tripRow'); await page.click('#saveBtn'); await page.waitForTimeout(300); c = await text(page, '#prodCard');
+    ok(c.includes('50%') && !c.includes('not matched') && await page.evaluate(() => !FF.S.trips.length && FF.S.entries.find(e => e.id === 'typed').trip.id === 'w'), 'picking the logged trip settles it');
+    await ctx.close(); }
+
   // 26. a fare from a logged trip that just ended, while offline: the shift starts with the trip
   { const e = Date.now() - 60e3, s = e - 9 * 60e3;
     if (iso(new Date(s)) === iso(new Date())) {
