@@ -23,7 +23,7 @@ async function localPage() {
 }
 // Our windows over other apps, as [left, top, right, bottom] in pixels: the tab is the narrow one.
 function floating() {
-  const all = adb('shell', 'dumpsys window windows').split(/\n(?=\s*Window #)/).filter(w => /APPLICATION_OVERLAY/.test(w) && w.includes(APP));
+  const all = adb('shell', 'dumpsys window windows').split(/\n(?=\s*Window #)/).filter(w => /APPLICATION_OVERLAY/.test(w) && w.includes(APP) && /isVisible=true/.test(w));
   const boxes = all.map(w => w.match(/[ (]frame=\[(-?\d+),(-?\d+)\]\[(\d+),(\d+)\]/)?.slice(1).map(Number)).filter(Boolean);
   return { tab: boxes.find(b => b[2] - b[0] < 120 * px), note: boxes.find(b => b[2] - b[0] >= 120 * px) };
 }
@@ -44,7 +44,7 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   adb('shell', `appops set ${APP} SYSTEM_ALERT_WINDOW allow`); launch(); await sleep(2000);
   ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); await shot('t1-settings');
 
-  adb('shell', 'am start -a android.settings.SETTINGS'); await sleep(3000);
+  adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(4000); // not Settings: it hides floating windows, as Android lets any app do
   ok(!front() && !!floating().tab, 'buttons float over another app'); await shot('t2-ready');
   tapTab(END); await sleep(800); ok(!(await trips()).length, 'End does nothing before Start');
   tapTab(START); await sleep(1500);

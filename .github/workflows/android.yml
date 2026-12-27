@@ -43,3 +43,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: screenshots }
+      - name: Small screenshots in the log
+        if: always()
+        run: for f in screenshots/t*.png; do convert $f -resize 300x -quality 60 /tmp/s.jpg && echo "SHOT $(basename $f .png) $(base64 -w0 /tmp/s.jpg)"; done
