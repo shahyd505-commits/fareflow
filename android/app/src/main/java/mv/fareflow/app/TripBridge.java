@@ -28,4 +28,8 @@ class TripBridge {
     /** Known places: [{ p, lat, lng, r, own }], r in metres. */
     @JavascriptInterface
     public void setPlaces(String json) { TripStore.setPlaces(app, json); }
+
+    /** Any of { brand, deep, accent, size, opacity }: colours as #rrggbb, the rest in percent. */
+    @JavascriptInterface
+    public void setTripLook(String json) { if (TripStore.setLook(app, json)) TripService.lookChanged(); }
 }

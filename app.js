@@ -129,6 +129,7 @@ function applyTheme() {
   const t = THEMES.find(x => x.id === S.theme) || THEMES[0];
   document.documentElement.dataset.theme = t.id;
   document.querySelector('meta[name=theme-color]').content = t.c[2];
+  window.FFTrips?.look();
 }
 applyTheme();
 

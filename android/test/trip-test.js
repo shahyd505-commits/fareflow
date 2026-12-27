@@ -78,6 +78,17 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   tapTab(END); await sleep(2000); ok(!(await open()).length && await js('FF.S.trips.filter(t => t.e).length') === 2, 'both end up as separate trips in the app');
   await js('FF.S.trips.forEach(t => FFTrips.forget(t.id)); FF.S.trips = []; FF.save()'); await sleep(16000);
 
+  // the driver's look
+  const w0 = floating().tab; launch(); await sleep(1500);
+  await js(`FF.show("settings"); document.querySelector('[data-theme-id=coral]').click(); document.querySelector('[data-size="125"]').click()`);
+  await js('(() => { const r = document.querySelector("#tabOpacity"); r.value = 60; r.oninput(); r.onchange(); r.scrollIntoView({ block: "end" }); })()'); await sleep(1000); await shot('t6d-look');
+  adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000); await shot('t6e-coral');
+  const w1 = floating().tab; ok(Math.abs((w1[2] - w1[0]) / (w0[2] - w0[0]) - 1.25) < 0.03, 'Large makes the buttons larger');
+  const [,, r, b] = w1, raw = require('child_process').execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 1e8 });
+  const W = raw.readUInt32LE(0), o = raw.length - W * raw.readUInt32LE(4) * 4 + (Math.round(b - 4 * px) * W + Math.round(r - 12 * px)) * 4;
+  const [R, G, B] = raw.subarray(o, o + 3); ok(R > G + 30 && R > B + 25 && R > 0x8c + 15, `they wear the Coral colour and let the app behind show through (${R}, ${G}, ${B})`);
+  launch(); await sleep(1500); await js(`document.querySelector('[data-theme-id=lagoon]').click(); FareFlowAndroid.setTripLook('{"size":100,"opacity":100}')`); await sleep(1000);
+
   // drag to the other side, then undo
   adb('shell', 'input keyevent 3'); await sleep(1500);
   const [l, t] = floating().tab; adb('shell', `input swipe ${l + 46 * px} ${t + 15 * px} ${20 * px} ${t + 200 * px} 600`); await sleep(1000);
