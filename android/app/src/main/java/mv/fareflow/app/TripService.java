@@ -87,6 +87,14 @@ public class TripService extends Service {
     /** FareFlow is opening: two copies of the page must not write to the same storage. */
     static void closeHiddenPage() { if (live != null) live.closeHidden(); }
 
+    private static boolean covered; // FareFlow itself is on screen
+
+    /** The buttons step aside inside FareFlow, where they would cover the form. The notification still has them. */
+    static void setCovered(boolean on) {
+        covered = on;
+        if (live != null && live.tab != null) live.tab.setVisibility(on ? View.GONE : View.VISIBLE);
+    }
+
     // ---------- service ----------
 
     @Override
@@ -287,6 +295,7 @@ public class TripService extends Service {
         handle.setOnClickListener(v -> { small = !small; draw(); });
         status.setOnTouchListener(drag);
         tabAt = window(dp(92));
+        tab.setVisibility(covered ? View.GONE : View.VISIBLE);
         windows.addView(tab, tabAt);
         placeTab();
     }

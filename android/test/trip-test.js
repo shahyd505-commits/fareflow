@@ -42,7 +42,7 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   ok(!front(), "Android's own page asks to float over other apps");
   ok(adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'the notification buttons work without it');
   adb('shell', `appops set ${APP} SYSTEM_ALERT_WINDOW allow`); launch(); await sleep(2000);
-  ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); await shot('t1-settings');
+  ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); ok(!floating().tab, 'and they stay out of the way inside FareFlow'); await shot('t1-settings');
 
   adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(4000); // not Settings: it hides floating windows, as Android lets any app do
   ok(!front() && !!floating().tab, 'buttons float over another app'); await shot('t2-ready');
@@ -78,7 +78,8 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   ok(pages.some(p => p.url.startsWith(SITE)), 'the page opens out of sight to save it');
   launch(); await sleep(6000); await connect().catch(() => 0);
   ok((await trips()).length === 1, 'the trip is still running when FareFlow opens again'); await shot('t8-reopened');
-  await js('FareFlowAndroid.setTripTab(false)'); await sleep(2000);
+  adb('shell', 'input keyevent 3'); await sleep(1500); ok(!!floating().tab, 'the buttons return when FareFlow is left'); launch(); await sleep(1500);
+  await js('FareFlowAndroid.setTripTab(false)'); await sleep(1000); adb('shell', 'input keyevent 3'); await sleep(1500);
   ok(!floating().tab && (await trips()).every(x => x.e), 'switching off removes the buttons and ends the trip');
   finish();
 })().catch(e => { console.error(e); process.exit(1); });

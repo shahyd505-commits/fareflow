@@ -424,6 +424,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        TripService.setCovered(true);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        TripService.setCovered(false);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         tripsAllowed(); // also after the phone's settings, a restart of the phone, or "Add fare"

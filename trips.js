@@ -68,12 +68,12 @@ function card() {
   const p = JSON.parse(phone.tripTab());
   $('#sv-trip').textContent = !p.on ? 'Off' : p.place && p.over ? 'On' : 'Needs a permission';
   const need = (text, label, id) => `<p class="tripNeed">${text}</p><button type="button" id="${id}">${label}</button>`;
-  $('#tripCard').innerHTML = `<p class="muted">Start and End buttons that stay on screen over your ride apps. FareFlow reads your location only when you tap them.</p>
+  $('#tripCard').innerHTML = `<p class="muted">Start and End buttons that stay on screen over your ride apps, and step aside in FareFlow. FareFlow reads your location only when you tap them.</p>
     <ul class="toggleList"><li><span>Show the trip buttons</span><button type="button" class="switch ${p.on ? 'on' : ''}" role="switch" aria-checked="${p.on}" aria-label="Show the trip buttons" id="tripSwitch"><i></i></button></li></ul>`
     + (!p.on ? '' : !p.place ? need('Allow precise location, so a trip can log where it started and ended.', 'Allow location', 'tripAllow')
       : !p.over ? need(`The buttons can’t float over other apps yet.${p.note ? ' Until then, use Start and End in the FareFlow notification.' : ''}`, 'Allow over other apps', 'tripAllow')
         + `<p class="muted">Does Android refuse? Open App info, tap ⋮ at the top right, choose “Allow restricted settings”, then try again.</p><button type="button" id="tripInfo">Open App info</button>`
-      : '<p class="muted">Drag the buttons by the line at the top. Tap the line to make them smaller.</p>'
+      : '<p class="muted">Open another app to see them. Drag the buttons by the line at the top. Tap the line to make them smaller.</p>'
         + (p.note ? '' : need('Notifications are off, so there is no backup when a ride app hides the buttons.', 'Allow notifications', 'tripInfo')));
   $('#tripSwitch').onclick = () => { phone.setTripTab(!p.on); setTimeout(card, 150); };
   if ($('#tripAllow')) $('#tripAllow').onclick = () => phone.setTripTab(true);
