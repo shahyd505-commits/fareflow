@@ -19,10 +19,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationManager;
 import android.os.Build;
-import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.view.Gravity;
@@ -41,11 +41,15 @@ import android.widget.TextView;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationListenerCompat;
 import androidx.core.location.LocationManagerCompat;
+import androidx.core.location.LocationRequestCompat;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 /**
  * The floating Start and End buttons, and the same buttons in a notification.
@@ -65,6 +69,7 @@ public class TripService extends Service {
     private WindowManager.LayoutParams tabAt;
     private Button startButton, endButton;
     private TextView status, snackText;
+    private final List<Runnable> locating = new ArrayList<>();
     private boolean small;
     private String snackTrip;
     private WebView hidden; // saves trips to the driver's account while FareFlow is closed
@@ -131,6 +136,7 @@ public class TripService extends Service {
     @Override
     public void onDestroy() {
         main.removeCallbacksAndMessages(null);
+        for (Runnable stop : new ArrayList<>(locating)) stop.run();
         closeSnack();
         if (tab != null) windows.removeView(tab);
         tab = null;
@@ -162,25 +168,31 @@ public class TripService extends Service {
 
     private void changed() { draw(); sendToPage(); }
 
-    /** Asks every location source at once and keeps the most exact answer. */
+    /** Listens to every location source for a short while and keeps the most exact answer. */
     private void locate(String id, String key) {
         LocationManager lm = getSystemService(LocationManager.class);
-        CancellationSignal stop = new CancellationSignal();
         Location[] best = new Location[1];
-        boolean[] over = new boolean[1];
+        LocationListenerCompat[] listener = new LocationListenerCompat[1];
+        Runnable[] stop = new Runnable[1];
+        stop[0] = () -> { lm.removeUpdates(listener[0]); locating.remove(stop[0]); };
+        listener[0] = l -> {
+            // Android may first repeat an older location, from before the car got here.
+            boolean old = SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos() > 5_000_000_000L;
+            if (old || (best[0] != null && best[0].getAccuracy() <= l.getAccuracy())) return;
+            best[0] = l;
+            TripStore.setPlace(this, id, key, l);
+            if (l.getAccuracy() <= 25) stop[0].run();
+            changed();
+        };
+        LocationRequestCompat request = new LocationRequestCompat.Builder(1000).setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY).build();
         for (String source : lm.getProviders(true)) {
             if (LocationManager.PASSIVE_PROVIDER.equals(source)) continue;
             try {
-                LocationManagerCompat.getCurrentLocation(lm, source, stop, ContextCompat.getMainExecutor(this), l -> {
-                    if (l == null || over[0] || (best[0] != null && best[0].getAccuracy() <= l.getAccuracy())) return;
-                    best[0] = l;
-                    TripStore.setPlace(this, id, key, l);
-                    if (l.getAccuracy() <= 25) { over[0] = true; stop.cancel(); }
-                    changed();
-                });
+                LocationManagerCompat.requestLocationUpdates(lm, source, request, listener[0], Looper.getMainLooper());
             } catch (SecurityException e) { /* location was switched off: the trip still has its times */ }
         }
-        main.postDelayed(() -> { over[0] = true; stop.cancel(); }, FIX_TIME);
+        locating.add(stop[0]);
+        main.postDelayed(stop[0], FIX_TIME);
     }
 
     // ---------- handing trips to the page ----------
