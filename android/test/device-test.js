@@ -1,30 +1,7 @@
 // Installs the debug APK on a running emulator or phone and checks it against the live site.
 // Run: node android/test/device-test.js <app-debug.apk> <output folder>     (needs adb and Node 22)
-const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const [apk, out] = process.argv.slice(2), APP = 'mv.fareflow.app';
-const SLOW = +process.env.SLOW || 1; // raise for an emulator without hardware acceleration
-const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1e8 }).trim();
-const sleep = ms => new Promise(r => setTimeout(r, ms * SLOW));
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
-const shot = async n => { await sleep(5000); fs.writeFileSync(path.join(out, n + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 })); }; // emulators draw late
-const front = () => /ResumedActivity.*mv\.fareflow\.app/.test(adb('shell', 'dumpsys activity activities'));
-const back = async () => { adb('shell', 'input keyevent 4'); await sleep(1200); };
-async function until(f, m, tries = 60) { for (let i = 0; i < tries; i++) { try { if (await f()) return ok(true, m); } catch (e) { /* not yet */ } await sleep(1000); } ok(false, m); }
-
-let ws, n = 0; const waiting = {};
-async function connect() {
-  const pid = adb('shell', 'pidof ' + APP);
-  adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid);
-  const page = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.url.includes('/fareflow/'));
-  ws = new WebSocket(page.webSocketDebuggerUrl);
-  ws.onmessage = e => { const d = JSON.parse(e.data); waiting[d.id]?.(d); };
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  return true;
-}
-const js = expression => new Promise(r => { waiting[++n] = d => r(d.result?.result?.value); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } })); });
-const visible = s => js(`!!document.querySelector('${s}')?.getClientRects().length`);
-const launch = () => adb('shell', `am start -W -n ${APP}/.MainActivity`);
+const fs = require('fs'), { APP, adb, sleep, ok, shot, front, back, until, connect, js, visible, launch, finish } = require('./phone.js');
+const [apk, out] = process.argv.slice(2);
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
@@ -67,6 +44,5 @@ const launch = () => adb('shell', `am start -W -n ${APP}/.MainActivity`);
   adb('shell', 'pm clear ' + APP); launch(); await sleep(5000); await shot('9-first-open-offline');
   ok(front(), 'first open without internet stays open');
   adb('shell', 'cmd connectivity airplane-mode disable');
-  const crash = adb('logcat', '-d', '-b', 'crash'); ok(!crash.includes(APP), 'no crashes'); if (crash.includes(APP)) console.log(crash.slice(0, 3000));
-  console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); process.exit(fails ? 1 : 0);
+  finish();
 })().catch(e => { console.error(e); process.exit(1); });

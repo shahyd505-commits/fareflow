@@ -1,0 +1,84 @@
+// Tries the floating Start and End buttons over another app, with a made-up location.
+// The page comes from this checkout, not the live site, so both sides of a change are tested together.
+// Run: node android/test/trip-test.js <app-debug.apk> <output folder>     (needs an emulator: it sets the location)
+const fs = require('fs'), path = require('path');
+const { APP, adb, sleep, ok, shot, front, until, connect, send, js, launch, finish, listen } = require('./phone.js');
+const apk = process.argv[2], ROOT = path.join(__dirname, '../..'), SITE = 'https://shahyd505-commits.github.io/fareflow/';
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', json: 'application/json', ttf: 'font/ttf' };
+const go = (lat, lng) => adb('emu', 'geo', 'fix', String(lng), String(lat));
+const px = +adb('shell', 'wm density').match(/(\d+)\s*$/)[1] / 160;
+const trips = async () => JSON.parse(await js('FareFlowAndroid.trips()')).trips;
+
+async function localPage() {
+  listen(({ method, params }) => {
+    if (method !== 'Fetch.requestPaused') return;
+    const name = params.request.url.slice(SITE.length).split('?')[0] || 'index.html', file = path.join(ROOT, name);
+    if (!fs.existsSync(file)) return send('Fetch.continueRequest', { requestId: params.requestId });
+    send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200, body: fs.readFileSync(file).toString('base64'),
+      responseHeaders: [{ name: 'content-type', value: TYPES[file.split('.').pop()] || 'text/plain' }] });
+  });
+  await send('Network.enable'); await send('Network.setBypassServiceWorker', { bypass: true }); await send('Network.setCacheDisabled', { cacheDisabled: true });
+  await send('Fetch.enable', { patterns: [{ urlPattern: SITE + '*' }] });
+  await send('Page.reload', { ignoreCache: true });
+}
+// Our windows over other apps, as [left, top, right, bottom] in pixels: the tab is the narrow one.
+function floating() {
+  const all = adb('shell', 'dumpsys window windows').split(/\n(?=\s*Window #)/).filter(w => /APPLICATION_OVERLAY/.test(w) && w.includes(APP));
+  const boxes = all.map(w => w.match(/[ (]frame=\[(-?\d+),(-?\d+)\]\[(\d+),(\d+)\]/)?.slice(1).map(Number)).filter(Boolean);
+  return { tab: boxes.find(b => b[2] - b[0] < 120 * px), note: boxes.find(b => b[2] - b[0] >= 120 * px) };
+}
+const tap = (x, y) => adb('shell', `input tap ${Math.round(x)} ${Math.round(y)}`);
+const tapTab = dp => { const [l, t, r] = floating().tab; tap((l + r) / 2, t + dp * px); };
+const START = 57, END = 117; // middle of each button, in dp from the top of the tab
+
+(async () => {
+  adb('install', '-r', apk); adb('shell', 'pm clear ' + APP); adb('logcat', '-c');
+  for (const p of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS']) adb('shell', `pm grant ${APP} android.permission.${p}`);
+  go(4.1755, 73.5093);
+  launch(); await until(() => connect(localPage), 'app opens');
+  await until(() => js('typeof FFTrips === "object" && typeof FFAndroid === "object"'), 'this version of the page is running');
+  await js('document.querySelector("#gate").hidden = true; document.documentElement.classList.remove("gated"); FF.show("settings"); document.querySelector("#fold-trip").open = true');
+  await js('document.querySelector("#tripSwitch").click()'); await sleep(4000); await shot('t0-allow');
+  ok(!front(), "Android's own page asks to float over other apps");
+  ok(adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'the notification buttons work without it');
+  adb('shell', `appops set ${APP} SYSTEM_ALERT_WINDOW allow`); launch(); await sleep(2000);
+  ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); await shot('t1-settings');
+
+  adb('shell', 'am start -a android.settings.SETTINGS'); await sleep(3000);
+  ok(!front() && !!floating().tab, 'buttons float over another app'); await shot('t2-ready');
+  tapTab(END); await sleep(800); ok(!(await trips()).length, 'End does nothing before Start');
+  tapTab(START); await sleep(1500);
+  ok((await trips()).length === 1 && !!floating().note, 'Start logs a trip'); await shot('t3-started');
+  await until(async () => { go(4.1755, 73.5093); return (await trips())[0].from?.p === 'Malé'; }, 'and finds the place', 30);
+  ok(await js('FF.S.trips.length') === 1, 'the app knows about it at once');
+  ok(/On a trip/.test(adb('shell', 'dumpsys notification --noredact')), 'the notification shows the trip');
+  await sleep(6000); ok(!floating().note, 'the pop-up goes away'); await shot('t4-running');
+
+  go(4.1888, 73.5274); await sleep(3000); tapTab(END); await sleep(2000); await shot('t5-ended');
+  await until(async () => { go(4.1888, 73.5274); return (await js('FF.S.trips[0].to?.p')) === 'T 1'; }, 'End logs the time and place', 12);
+  const n = floating().note; ok(!!n, 'pop-up offers to add the fare');
+  if (n) { tap(n[0] + (n[2] - n[0]) * 0.75, n[3] - 35 * px); await sleep(3000); }
+  ok(front() && await js('document.querySelector("#tripPick .on b")?.textContent') === 'Malé to T 1', 'Add fare opens the form with the trip picked'); await shot('t6-form');
+  await js('document.querySelector("#amount").value = "75"; document.querySelector("#saveBtn").click()'); await sleep(500);
+  ok(await js('(() => { const e = FF.S.entries[0]; return e.amount === 75 && e.trip.from.p === "Malé" && e.trip.to.p === "T 1" && !FF.S.trips.length; })()'), 'the fare keeps the trip');
+  await sleep(33000); ok(await js('FFTrips.fromPhone(), FF.S.trips.length') === 0 && !(await trips()).length, 'and the phone lets go of it');
+
+  // drag to the other side, then undo
+  adb('shell', 'input keyevent 3'); await sleep(1500);
+  const [l, t] = floating().tab; adb('shell', `input swipe ${l + 46 * px} ${t + 15 * px} ${20 * px} ${t + 200 * px} 600`); await sleep(1000);
+  const m = floating().tab; ok(m[0] < 20 && Math.abs(m[1] - t - 185 * px) < 25 * px, 'dragging moves the buttons to the other side'); await shot('t7-moved');
+  tapTab(START); await sleep(1500); const u = floating().note; tap((u[0] + u[2]) / 2, u[3] - 35 * px); await sleep(1500);
+  ok(!(await trips()).length && await js('FF.S.trips.length') === 0, 'Undo removes the trip');
+
+  // FareFlow swiped away: the buttons stay, and a hidden page takes the trip to the account
+  const task = adb('shell', 'am stack list').match(new RegExp(`taskId=(\\d+): ${APP}`))?.[1]; adb('shell', 'am stack remove ' + task); await sleep(3000);
+  ok(!!floating().tab && !!adb('shell', `pidof ${APP} || true`), 'buttons stay when FareFlow is closed');
+  tapTab(START); await sleep(9000);
+  const pages = await (await fetch('http://127.0.0.1:9333/json')).json().catch(() => []);
+  ok(pages.some(p => p.url.startsWith(SITE)), 'the page opens out of sight to save it');
+  launch(); await sleep(6000); await connect().catch(() => 0);
+  ok((await trips()).length === 1, 'the trip is still running when FareFlow opens again'); await shot('t8-reopened');
+  await js('FareFlowAndroid.setTripTab(false)'); await sleep(2000);
+  ok(!floating().tab && (await trips()).every(x => x.e), 'switching off removes the buttons and ends the trip');
+  finish();
+})().catch(e => { console.error(e); process.exit(1); });

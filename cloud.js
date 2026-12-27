@@ -13,7 +13,7 @@ const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
 const EMAIL_DOMAIN = 'fareflow.internal'; // logins are mobile numbers; this domain never receives mail
 const BUCKET = 'vehicle-photos';
 const PROFILE_KEY = 'fareflow.profile';
-const SET_KEYS = ['apps', 'cats', 'routes', 'weekStart', 'theme', 'goals', 'online', 'seen', 'billing'];
+const SET_KEYS = ['apps', 'cats', 'routes', 'weekStart', 'theme', 'goals', 'online', 'seen', 'billing', 'spots'];
 const PAGE = 1000;
 
 const $ = s => document.querySelector(s);
@@ -230,6 +230,7 @@ async function adopt(u) {
   if (profile && profile.id !== u.id) setProfile(null);
   hideGate();
   renderAccount();
+  window.FFTrips?.fromPhone();
   await sync();
   FF.remindOnline?.();
   loadProfile();
@@ -251,6 +252,7 @@ async function signOut() {
   finishSignOut();
 }
 function finishSignOut() {
+  window.FFTrips?.signOut();
   if (user) localStorage.removeItem(snapKey());
   user = null; snap = null; setProfile(null);
   FF.setState({ theme: FF.S.theme });
@@ -342,6 +344,38 @@ async function push() {
   }
 }
 
+// Trips from the Start and End buttons. They have their own table, so a database without it only means they stay on this phone.
+async function syncTrips() {
+  const S = FF.S; let changed = false, maxAt = snap.tripsAt;
+  snap.trips = snap.trips || {};
+  for (let from = 0; ; from += PAGE) {
+    let q = sb.from('trips').select('id,data,deleted,updated_at').order('updated_at').order('id').range(from, from + PAGE - 1);
+    if (snap.tripsAt) q = q.gt('updated_at', new Date(Date.parse(snap.tripsAt) - 60e3).toISOString());
+    const { data, error } = await q;
+    if (error) throw error;
+    for (const r of data) {
+      if (!maxAt || r.updated_at > maxAt) maxAt = r.updated_at;
+      const i = S.trips.findIndex(t => t.id === r.id), known = snap.trips[r.id];
+      if (i >= 0 ? known !== stable(S.trips[i]) : known) continue; // changed on this phone: sent up below
+      if (r.deleted) { if (i >= 0) { S.trips.splice(i, 1); changed = true; } delete snap.trips[r.id]; continue; }
+      const h = stable(r.data);
+      if (i < 0) { S.trips.push(r.data); changed = true; } else if (h !== known) { S.trips[i] = r.data; changed = true; }
+      snap.trips[r.id] = h;
+    }
+    if (data.length < PAGE) break;
+  }
+  snap.tripsAt = maxAt;
+  const now = new Map(S.trips.map(t => [t.id, stable(t)]));
+  const rows = [...S.trips.filter(t => snap.trips[t.id] !== now.get(t.id)).map(t => ({ user_id: user.id, id: t.id, data: t, deleted: false })),
+    ...Object.keys(snap.trips).filter(id => !now.has(id)).map(id => ({ user_id: user.id, id, data: {}, deleted: true }))];
+  if (rows.length) {
+    const { error } = await sb.from('trips').upsert(rows, { onConflict: 'user_id,id' });
+    if (error) throw error;
+    rows.forEach(r => { if (r.deleted) delete snap.trips[r.id]; else snap.trips[r.id] = now.get(r.id); });
+  }
+  return changed;
+}
+
 let timer = null, running = null, queued = null;
 function sync() {
   if (!user) return Promise.resolve();
@@ -354,8 +388,9 @@ function sync() {
       const first = !snap.pulledAt && !snap.settingsAt && !Object.keys(snap.recs).length;
       const changed = await pull(first);
       await push();
+      const trips = await syncTrips().catch(e => { console.info('FareFlow trips stay on this phone:', e.message); return false; });
       saveSnap();
-      if (changed) { FF.persist(); FF.applyTheme(); FF.refresh(); }
+      if (changed || trips) { FF.persist(); FF.applyTheme(); FF.refresh(); }
       lastSync = Date.now(); setStatus('ok');
     } catch (e) {
       saveSnap();

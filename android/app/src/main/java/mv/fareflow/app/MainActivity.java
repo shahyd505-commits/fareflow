@@ -1,5 +1,6 @@
 package mv.fareflow.app;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -15,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -39,6 +41,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -54,7 +57,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -63,8 +68,11 @@ import java.util.Locale;
  * assets/bridge.js adapts the page to the phone and talks to {@link Bridge}. The web files know nothing about this app.
  */
 public class MainActivity extends Activity {
-    private static final String HOME = "https://shahyd505-commits.github.io/fareflow/";
-    private static final int PICK_FILE = 1, SAVE_FILE = 2;
+    static final String HOME = "https://shahyd505-commits.github.io/fareflow/";
+    static final String PUSH_TRIPS = "window.FFTrips&&FFTrips.fromPhone()";
+    private static final int PICK_FILE = 1, SAVE_FILE = 2, ASK_TRIPS = 3;
+
+    static MainActivity live; // while the app has its page open, in front or not
 
     private FrameLayout root;
     private WebView web;
@@ -80,6 +88,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        live = this;
+        TripService.closeHiddenPage();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
@@ -112,14 +122,7 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(getColor(R.color.teal));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setTextZoom(100); // same text size as the web app
-        s.setUserAgentString(s.getUserAgentString() + " FareFlowAndroid/1.1");
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        setUp(web);
         web.addJavascriptInterface(new Bridge(), "FareFlowAndroid");
         bridgeAtStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
         if (bridgeAtStart) {
@@ -128,6 +131,18 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    @SuppressLint("SetJavaScriptEnabled") // only our own page is loaded
+    static void setUp(WebView w) {
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100); // same text size as the web app
+        s.setUserAgentString(s.getUserAgentString() + " FareFlowAndroid/1.2");
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, false);
     }
 
     private String bridgeScript() {
@@ -152,7 +167,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.FFAndroid&&FFAndroid.setInsets(" + p[0] + "," + p[1] + ")", null);
     }
 
-    private static boolean isOurs(Uri u) {
+    static boolean isOurs(Uri u) {
         Uri home = Uri.parse(HOME);
         return "https".equals(u.getScheme()) && home.getHost().equals(u.getHost())
                 && u.getPath() != null && u.getPath().startsWith(home.getPath());
@@ -274,7 +289,32 @@ public class MainActivity extends Activity {
 
     // ---------- what the page can ask the phone to do (called off the main thread) ----------
 
-    private class Bridge {
+    private class Bridge extends TripBridge {
+        Bridge() { super(MainActivity.this); }
+
+        /** The trip to open the fare form with, after "Add fare" on the floating buttons. Empty if none. */
+        @JavascriptInterface
+        public String tripToAdd() { return TripStore.takeToAdd(MainActivity.this); }
+
+        /** { on, place, over, note }: the driver's choice, and what Android allows. */
+        @JavascriptInterface
+        public String tripTab() {
+            return String.format(Locale.US, "{\"on\":%b,\"place\":%b,\"over\":%b,\"note\":%b}", TripStore.isOn(MainActivity.this),
+                    TripService.hasLocation(MainActivity.this), Settings.canDrawOverlays(MainActivity.this),
+                    NotificationManagerCompat.from(MainActivity.this).areNotificationsEnabled());
+        }
+
+        /** Turns the floating buttons on or off. Turning on asks for what is missing. */
+        @JavascriptInterface
+        public void setTripTab(boolean on) {
+            TripStore.setOn(MainActivity.this, on);
+            runOnUiThread(() -> { if (on) askForTrips(); else tripsAllowed(); });
+        }
+
+        /** The phone's settings page for this app. */
+        @JavascriptInterface
+        public void appInfo() { runOnUiThread(MainActivity.this::openAppInfo); }
+
         /** Height of the status bar and navigation bar in CSS pixels, "top,bottom". */
         @JavascriptInterface
         public String insets() { return insets; }
@@ -345,6 +385,48 @@ public class MainActivity extends Activity {
                 }
             });
         }
+    }
+
+    // ---------- floating trip buttons ----------
+
+    /** Tells the page to fetch trips and look at the permissions again. */
+    void pushTrips() { web.evaluateJavascript(PUSH_TRIPS, null); }
+
+    /** Location first (with notifications), then the switch that lets the buttons float over other apps. */
+    private void askForTrips() {
+        List<String> need = new ArrayList<>();
+        if (!TripService.hasLocation(this)) Collections.addAll(need, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION);
+        if (Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(this).areNotificationsEnabled()) need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (need.isEmpty()) askToFloat();
+        else requestPermissions(need.toArray(new String[0]), ASK_TRIPS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != ASK_TRIPS || results.length == 0) return;
+        if (TripService.hasLocation(this)) askToFloat();
+        // Android stops asking after two refusals. Its settings page is the only way left.
+        else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) openAppInfo();
+        tripsAllowed();
+    }
+
+    private void askToFloat() {
+        tripsAllowed();
+        if (!Settings.canDrawOverlays(this)) open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+    }
+
+    private void openAppInfo() { open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+
+    private void tripsAllowed() {
+        TripService.update(this);
+        pushTrips();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        tripsAllowed(); // also after the phone's settings, a restart of the phone, or "Add fare"
     }
 
     private void write(Uri to, byte[] data) throws IOException {
@@ -437,6 +519,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (live == this) live = null;
         root.removeView(web);
         web.destroy();
         super.onDestroy();
