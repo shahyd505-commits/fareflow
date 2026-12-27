@@ -599,6 +599,9 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok((await page.textContent('.hRow[data-id=n] .t')).includes('1:20') && (await page.textContent('.hHead')).includes('25 Dec'), 'a 1:20 AM fare keeps its time under the shift day');
     await ctx.close(); }
 
+  // 22. trips from the Android app's Start and End buttons
+  await require('./trips.js')({ device, srv, ok, shot, live, addIncome, OUT });
+
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');
 

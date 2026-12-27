@@ -39,6 +39,12 @@ jobs:
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -50 /tmp/emulator.log; exit 1; }
           sleep 20
           node android/test/device-test.js android/app/build/outputs/apk/debug/app-debug.apk screenshots
+          node android/test/trip-test.js android/app/build/outputs/apk/debug/app-debug.apk screenshots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: screenshots }
+      - name: Small screenshots in the log
+        if: always()
+        run: |
+          pip install -q --break-system-packages pillow
+          for f in screenshots/t*.png; do python3 -c "from PIL import Image; import sys; i=Image.open(sys.argv[1]).convert('RGB'); i.thumbnail((400,800)); i.save('/tmp/s.jpg',quality=60)" $f && echo "SHOT $(basename $f .png) $(base64 -w0 /tmp/s.jpg)"; done

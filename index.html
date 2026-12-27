@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=3.12.1">
+<link rel="stylesheet" href="style.css?v=3.13.0">
 </head>
 <body>
 <header class="top">
@@ -111,6 +111,8 @@
         <button type="button" data-k="preorder">Pre-order trip</button>
       </div>
 
+      <div id="tripPick" class="tripPick" hidden></div>
+
       <div id="hourlyFields" hidden>
         <label>Hourly rate (MVR)
           <input id="rate" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
@@ -206,6 +208,10 @@
         <ul id="appsEdit" class="toggleList"></ul>
       </div>
     </details>
+    <details class="fold" id="fold-trip" hidden>
+      <summary><span>Trip buttons</span><span class="sv" id="sv-trip"></span></summary>
+      <div class="card stack" id="tripCard"></div>
+    </details>
     <details class="fold" id="fold-routes">
       <summary><span>Trip details (routes)</span><span class="sv" id="sv-routes"></span></summary>
       <div class="card">
@@ -246,7 +252,7 @@
         <p class="muted" id="lastBackup"></p>
       </div>
     </details>
-    <p class="muted center">FareFlow v3.12.1 · works offline</p>
+    <p class="muted center">FareFlow v3.13.0 · works offline</p>
     <p class="sig">App by Shadow</p>
   </section>
 </main>
@@ -278,10 +284,11 @@
   </div>
 </div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=3.12.1"></script>
-<script src="bills.js?v=3.12.1"></script>
-<script src="config.js?v=3.12.1"></script>
+<script src="app.js?v=3.13.0"></script>
+<script src="bills.js?v=3.13.0"></script>
+<script src="config.js?v=3.13.0"></script>
 <script src="vendor/supabase-2.120.1.js"></script>
-<script src="cloud.js?v=3.12.1"></script>
+<script src="cloud.js?v=3.13.0"></script>
+<script src="trips.js?v=3.13.0"></script>
 </body>
 </html>

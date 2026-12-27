@@ -1,6 +1,6 @@
 // In-memory fake of the Supabase backend (auth + tables + storage) with the same access rules.
 module.exports = function makeServer() {
-  const db = { users: [], profiles: [], records: [], user_settings: [], photos: {}, online: true };
+  const db = { users: [], profiles: [], records: [], user_settings: [], trips: [], photos: {}, online: true };
   let clock = Date.parse('2026-12-20T00:00:00Z');
   const now = () => new Date(clock += 7).toISOString();
   const who = t => db.users.find(u => (u.tokens || []).includes(t));
@@ -49,7 +49,7 @@ module.exports = function makeServer() {
         } else if (q.op === 'upsert') {
           out = q.values.map(v => {
             if (v.user_id !== u.id) throw new Error('row-level security');
-            const key = q.table === 'records' ? r => r.user_id === v.user_id && r.id === v.id : r => r.user_id === v.user_id;
+            const key = q.table !== 'user_settings' ? r => r.user_id === v.user_id && r.id === v.id : r => r.user_id === v.user_id;
             let r = rows.find(key); const t = now();
             if (r) Object.assign(r, JSON.parse(JSON.stringify(v)), { updated_at: t }); else rows.push(r = { ...JSON.parse(JSON.stringify(v)), updated_at: t });
             return r;

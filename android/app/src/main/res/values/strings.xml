@@ -10,4 +10,26 @@
     <string name="saved">%1$s saved to Downloads</string>
     <string name="save_failed">The file could not be saved</string>
     <string name="share_failed">The bill could not be shared</string>
+
+    <!-- floating trip buttons -->
+    <string name="trip_channel">Trip buttons</string>
+    <string name="start">Start</string>
+    <string name="end">End</string>
+    <string name="turn_off">Turn off</string>
+    <string name="undo">Undo</string>
+    <string name="later">Later</string>
+    <string name="add_fare">Add fare</string>
+    <string name="trip_handle">Move or shrink the trip buttons</string>
+    <string name="trip_tab_ready">Ready</string>
+    <string name="trip_ready">Ready for the next trip</string>
+    <string name="trip_ready_text">Tap Start when the passenger gets in</string>
+    <string name="trip_running">On a trip</string>
+    <string name="trip_started">Trip started</string>
+    <string name="trip_logged">Trip logged, %1$s</string>
+    <string name="trip_from">from %1$s</string>
+    <string name="trip_from_to">%1$s to %2$s</string>
+    <string name="trip_since">Since %1$s</string>
+    <string name="trip_since_from">Since %1$s from %2$s</string>
+    <string name="minutes">%1$d min</string>
+    <string name="hours">%1$dh %2$02dm</string>
 </resources>

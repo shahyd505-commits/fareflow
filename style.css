@@ -310,6 +310,28 @@ details.fold[open]>*:not(summary){animation:in .2s ease}
 .switch.on{background:var(--pos)}
 .switch.on i{transform:translateX(18px)}
 
+/* ---------- trips from the Start and End buttons ---------- */
+.tripPick{margin-top:14px;border:1.5px solid var(--brand2);background:color-mix(in srgb,var(--brand2) 12%,var(--card));border-radius:16px;padding:10px}
+.tripHead{font-weight:700;font-size:13px;margin:0 4px}
+.tripNow{margin:8px 4px 0;font-size:12.5px;font-weight:600;color:var(--pos);display:flex;align-items:center;gap:7px}
+.tripNow i{width:8px;height:8px;border-radius:50%;background:var(--pos);animation:pulse 1.6s infinite}
+.tripRow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin-top:7px;padding:9px 12px;min-height:50px;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--card);font-variant-numeric:tabular-nums}
+.tripRow b,.tripRow span small{display:block}
+.tripRow b{font-size:13.5px;font-weight:700}
+.tripRow small{font-size:12px;color:var(--muted);white-space:nowrap}
+.tripRow.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.tripRow.on small{color:rgba(255,255,255,.78)}
+.tripFoot{display:flex;justify-content:space-between}
+.tripFoot:empty{display:none}
+.tripFoot .link{padding:10px 4px 4px;color:var(--ink)}
+.tripFoot .tripDel{margin-left:auto;color:var(--neg)}
+.kv a{color:inherit}
+#tripCard .switch{width:46px;margin:0;padding:0;border:0;border-radius:999px;box-shadow:none}
+#tripCard .switch.on{background:var(--pos)}
+#tripCard .switch:not(.on){background:var(--seg)}
+#tripCard button+p{margin-top:12px}
+.tripNeed{margin:12px 0 0;font-size:13px;font-weight:600}
+
 /* ---------- ride cycle reminder ---------- */
 .modal{position:fixed;inset:0;z-index:25;display:flex;align-items:flex-end;justify-content:center}
 .modal[hidden]{display:none}

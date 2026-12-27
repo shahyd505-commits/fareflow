@@ -47,6 +47,8 @@ const defaults = () => ({
   goals: { day: 0, week: 0, month: 0 },
   billing: {},     // bills.js: last receipt (R) and invoice (I) numbers, and the bank account shown on unpaid bills
   shifts: [],      // finished shifts: { id, date (work day = day it started), start, end } in ms
+  trips: [],       // logged with the Start and End buttons (trips.js), waiting for a fare
+  spots: [],       // places the driver corrected: { p, lat, lng }
   online: null,    // active shift: { id, date, start }
   lastBackup: null,
 });
@@ -100,6 +102,7 @@ const isFare = e => e.type === 'income' && !e.bonus && !isHourly(e); // a regula
 const minsBetween = (a, b) => { const m = t => { const [h, n] = t.split(':').map(Number); return h * 60 + n; }; return a && b ? (m(b) - m(a) + 1440) % 1440 : 0; };
 const clock = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
 const spanText = e => e.start && e.end ? `${clock(e.start)} – ${clock(e.end)}` : ''; // empty for older entries, saved with only a duration
+const hhmm = ts => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const overnight = e => !!e.start && !!e.end && e.end < e.start;
 const hourlyText = e => `${dur(e.mins * 60000)} × ${fmt(e.rate)}/h`;
 const tripText = (e, none) => (e.preorder ? 'Pre-order · ' : '') + (e.bonus ? 'Bonus' : isHourly(e) ? hourlyText(e) : routeName(e.route) || none);
@@ -142,6 +145,7 @@ function workDay() {
 // on its own day, or after midnight in the same shift. Logged later for a past date: 0 (time not known),
 // except for hourly trips, which carry their own start time.
 function happenedAt(e) {
+  if (e.trip && (!e.start || e.start === hhmm(e.trip.s))) return e.trip.s; // logged with the Start button
   const [h, m] = (e.start || '').split(':'), t = new Date(e.ts);
   if (e.start) { t.setHours(+h, +m, 0, 0); if (t > e.ts) t.setDate(t.getDate() - 1); }
   const k = iso(t);
@@ -712,7 +716,7 @@ function entryBubble(el) {
   const isInc = e.type === 'income', d = parse(e.date);
   const title = isInc ? appName(e.app) : catName(e.cat);
   const day = stats(e.date, e.date);
-  const when = nice(d) + (tm(e) && !spanText(e) ? ` · ${tm(e)}` : '');
+  const when = nice(d) + (tm(e) && !spanText(e) && !e.trip ? ` · ${tm(e)}` : '');
   let body = kv('When', when);
   if (e.ts > 1e12 && !happenedAt({ ...e, start: '' })) body += kv('Added on', nice(new Date(e.ts)));
   if (isInc && e.bonus) {
@@ -735,6 +739,11 @@ function entryBubble(el) {
     const m = e.date.slice(0, 7), monthCat = S.entries.filter(x => x.type === 'expense' && x.cat === e.cat && x.date.startsWith(m));
     body += kv(`${esc(title)} this month`, `${fmt(sumOf(monthCat))} <em>${monthCat.length}×</em>`);
     if (day.I) body += kv('Of the day\'s income', `${pct(e.amount, day.I)}%`);
+  }
+  if (e.trip) {
+    if (!spanText(e)) body += kv('Time', `${tripSpan(e.trip)} <em>${dur(e.trip.e - e.trip.s)}</em>`);
+    if (e.trip.from) body += kv('From', placeLink(e.trip.from));
+    if (e.trip.to) body += kv('To', placeLink(e.trip.to));
   }
   const bills = window.FFBills?.canBill(e) ? window.FFBills : null;
   if (e.bill && bills) body += kv('Bill', bills.label(e));
@@ -840,6 +849,50 @@ function drawRouteChips() {
     el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.id === fRoute));
   });
 }
+// ---------- trips logged with the Start and End buttons ----------
+let fTrip = null, tripsAll = false; // fTrip: the logged trip this fare belongs to
+const tripSpan = t => `${hm(t.s)} – ${hm(t.e)}`;
+const tripPlaces = t => t.from?.p && t.to?.p ? `${t.from.p} to ${t.to.p}` : t.from?.p ? `From ${t.from.p}` : t.to?.p ? `To ${t.to.p}` : t.from || t.to ? 'Place not recognised' : 'No location';
+const placeLink = p => `<a href="https://www.google.com/maps/search/?api=1&query=${+p.lat},${+p.lng}" target="_blank" rel="noopener">${esc(p.p || 'Open map')}</a>`;
+// The day a logged trip counts toward: the shift it was driven in, or its own date.
+function tripDay(t) {
+  const x = [...S.shifts, ...(S.online ? [S.online] : [])].reverse().find(x => t.s >= x.start - 15 * 60000 && t.s <= (x.end || Infinity));
+  return x ? { date: x.date, shift: x.id } : { date: iso(new Date(t.s)) };
+}
+const loggedTrip = () => S.trips.find(t => t.id === fTrip);
+function drawTrips() {
+  const el = $('#tripPick'), edited = S.entries.find(x => x.id === $('#editId').value);
+  const done = S.trips.filter(t => t.e).sort((a, b) => b.s - a.s), now = S.trips.find(t => !t.e);
+  el.hidden = fType !== 'income' || fBonus || !!edited?.trip || !(done.length || now);
+  if (el.hidden) return;
+  if (!loggedTrip()) fTrip = null;
+  const shown = tripsAll ? done : done.filter((t, i) => i < 3 || t.id === fTrip);
+  const day = t => { const k = iso(new Date(t.s)); return k === today() ? '' : `${nice(parse(k))}, `; };
+  el.innerHTML = `<div class="tripHead">Trips without a fare</div>`
+    + (now ? `<p class="tripNow"><i></i>On a trip since ${hm(now.s)}${now.from?.p ? ' from ' + esc(now.from.p) : ''}</p>` : '')
+    + shown.map(t => `<button type="button" class="tripRow ${t.id === fTrip ? 'on' : ''}" data-trip="${esc(t.id)}" aria-pressed="${t.id === fTrip}"><span><b>${esc(tripPlaces(t))}</b><small>${day(t)}${tripSpan(t)}</small></span><small>${dur(t.e - t.s)}</small></button>`).join('')
+    + `<div class="tripFoot">${done.length > shown.length ? `<button type="button" class="link" id="tripsMore">Show all ${done.length}</button>` : ''}${fTrip ? '<button type="button" class="link tripDel" id="tripDel">Delete this trip</button>' : ''}</div>`;
+  el.querySelectorAll('[data-trip]').forEach(b => b.onclick = () => pickTrip(b.dataset.trip === fTrip ? null : b.dataset.trip));
+  if ($('#tripsMore')) $('#tripsMore').onclick = () => { tripsAll = true; drawTrips(); };
+  if ($('#tripDel')) $('#tripDel').onclick = ev => {
+    const b = ev.currentTarget, id = fTrip;
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Tap again to delete'; return; }
+    S.trips = S.trips.filter(t => t.id !== id); window.FFTrips?.forget(id); fTrip = null; save(); drawForm(); toast('Trip deleted');
+  };
+}
+// Fill the form from a logged trip. The driver can still change everything.
+function pickTrip(id) {
+  fTrip = id; const t = loggedTrip();
+  if (t) {
+    const a = t.from?.p, b = t.to?.p;
+    fRoute = a && b ? S.routes.find(r => { const p = splitRoute(r.name); return p && ((p[0] === a && p[1] === b) || (p[0] === b && p[1] === a)); })?.id || null : null;
+    $('#date').value = tripDay(t).date;
+    $('#start').value = hhmm(t.s); $('#end').value = hhmm(t.e); fOldTime = false;
+  }
+  drawForm();
+}
+function addFromTrip(id) { closeRemind(); resetForm(); show('add'); pickTrip(id); }
+
 function drawForm() {
   $$('#typeSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === fType));
   const hourly = fType === 'income' && fKind === 'hourly';
@@ -856,6 +909,7 @@ function drawForm() {
   $('#routeWrap').hidden = fBonus;
   $('#amountLbl').firstChild.textContent = fBonus ? 'Bonus amount (MVR)' : 'Amount (MVR)';
   chips($('#appChips'), S.apps, fApp, v => fApp = v);
+  drawTrips();
   drawRouteChips();
   drawDateHint();
   drawHourlyFare();
@@ -892,7 +946,7 @@ function resetForm() {
   fType = 'income';
   fApp = S.entries.filter(e => e.type === 'income' && !isHourly(e)).sort((a, b) => b.ts - a.ts)[0]?.app || S.apps[0]?.id || null;
   if (!appById(fApp)) fApp = S.apps[0]?.id || null;
-  fCat = S.cats[0]?.id || null; fRoute = null; fBonus = fOldTime = false; fKind = 'regular';
+  fCat = S.cats[0]?.id || null; fRoute = fTrip = null; fBonus = fOldTime = tripsAll = false; fKind = 'regular';
   $('#rate').value = S.entries.filter(e => e.rate).sort((a, b) => b.ts - a.ts)[0]?.rate || ''; // same rate as last time
   $('#saveBtn').textContent = 'Save';
   $('#cancelEdit').hidden = $('#deleteBtn').hidden = true;
@@ -900,7 +954,7 @@ function resetForm() {
 }
 function openEdit(id) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
-  $('#editId').value = id; fType = e.type;
+  $('#editId').value = id; fType = e.type; fTrip = null;
   $('#amount').value = e.amount; $('#date').value = e.date;
   $('#note').value = e.note || '';
   if (e.type === 'income') { fApp = e.app; fRoute = e.route || null; } else { fCat = e.cat; }
@@ -930,15 +984,16 @@ $('#entryForm').onsubmit = ev => {
   // only a bonus typed in: save it as a bonus entry on its own
   const bonusOnly = !prev && !(amount > 0) && bonus > 0;
   if (bonusOnly) amount = bonus;
+  const trip = fType === 'income' && !bonusOnly ? loggedTrip() : null, on = trip && tripDay(trip);
   let autoOn = false;
-  if (!prev && fType === 'income' && !S.online && ($('#date').value || today()) === today()) {
+  if (!prev && fType === 'income' && !S.online && !on?.shift && ($('#date').value || today()) === today()) {
     S.online = { id: uid(), date: today(), start: Date.now() }; autoOn = true; drawShiftBtn();
   }
   const entry = {
     id: id || uid(), type: fType, amount: Math.round(amount * 100) / 100, date: $('#date').value || today(),
     app: hourly ? HOURLY.id : fType === 'income' ? fApp : (prev?.app || ''), ts: prev?.ts || Date.now(),
   };
-  const sh = prev && prev.date === entry.date ? prev.shift : (S.online && entry.date === S.online.date ? S.online.id : null);
+  const sh = on?.shift && on.date === entry.date ? on.shift : prev && prev.date === entry.date ? prev.shift : (S.online && entry.date === S.online.date ? S.online.id : null);
   if (sh) entry.shift = sh;
   if (pre) entry.preorder = true;
   if (prev?.bill && fType === 'income') entry.bill = prev.bill;
@@ -949,6 +1004,11 @@ $('#entryForm').onsubmit = ev => {
     if (prev?.trips) entry.trips = prev.trips; // keep counts from older entries
     if (prev?.note) entry.note = prev.note;
   } else { entry.cat = fCat; const n = $('#note').value.trim(); if (n) entry.note = n; }
+  if (trip) {
+    entry.trip = { id: trip.id, s: trip.s, e: trip.e, from: trip.from, to: trip.to };
+    window.FFTrips?.learn(entry.trip, routeName(entry.route));
+    S.trips = S.trips.filter(t => t !== trip);
+  } else if (prev?.trip && fType === 'income') entry.trip = prev.trip;
   if (prev) Object.keys(prev).forEach(k => delete prev[k]), Object.assign(prev, entry); else S.entries.push(entry);
   // a fare with a bonus: the bonus is kept as its own entry so trips and fare averages stay true
   if (!prev && !bonusOnly && bonus > 0) S.entries.push({ id: uid(), type: 'income', bonus: true, amount: bonus, date: entry.date, app: entry.app, ts: entry.ts + 1, ...(entry.start ? { start: entry.start } : {}), ...(pre ? { preorder: true } : {}), ...(entry.shift ? { shift: entry.shift } : {}) });
@@ -968,6 +1028,7 @@ $('#deleteBtn').onclick = () => {
 
 // ---------- settings ----------
 function renderSettings() {
+  window.FFTrips?.card();
   const used = (field, id) => S.entries.some(e => e[field] === id);
   $('#appsEdit').innerHTML = RIDE_APPS.map(a => { const on = S.apps.some(x => x.id === a.id); return `<li><span><i class="dot" style="background:${a.color}"></i>${esc(a.name)}</span>
     <button class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(a.name)}" data-app="${a.id}"><i></i></button></li>`; }).join('');
@@ -1067,9 +1128,10 @@ $('#exportJson').onclick = () => {
 };
 $('#exportCsv').onclick = () => {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Date', 'Type', 'Ride app', 'Trip details', 'Expense type', 'Amount (MVR)', 'Trips', 'Note']];
+  const where = p => p ? `${p.p ? p.p + ' ' : ''}(${p.lat}, ${p.lng})` : '';
+  const rows = [['Date', 'Type', 'Ride app', 'Trip details', 'Expense type', 'Amount (MVR)', 'Trips', 'Note', 'Start', 'End', 'From', 'To']];
   [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).forEach(e =>
-    rows.push([e.date, e.type, e.type === 'income' && !isHourly(e) ? appName(e.app) : '', isHourly(e) ? 'Hourly trip' + (e.bonus ? ' bonus' : ` (${spanText(e) ? spanText(e) + ', ' : ''}${hourlyText(e)})`) : e.preorder ? tripText(e, 'Trip') : routeName(e.route), e.type === 'expense' ? catName(e.cat) : '', e.amount.toFixed(2), tripsOf(e) || '', e.note]));
+    rows.push([e.date, e.type, e.type === 'income' && !isHourly(e) ? appName(e.app) : '', isHourly(e) ? 'Hourly trip' + (e.bonus ? ' bonus' : ` (${spanText(e) ? spanText(e) + ', ' : ''}${hourlyText(e)})`) : e.preorder ? tripText(e, 'Trip') : routeName(e.route), e.type === 'expense' ? catName(e.cat) : '', e.amount.toFixed(2), tripsOf(e) || '', e.note, ...(e.trip ? [hm(e.trip.s), hm(e.trip.e), where(e.trip.from), where(e.trip.to)] : [])]));
   download(`fareflow-${today()}.csv`, rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 };
 $('#importFile').onchange = ev => {
@@ -1078,7 +1140,7 @@ $('#importFile').onchange = ev => {
     const d = JSON.parse(t);
     if (!Array.isArray(d.entries) || !Array.isArray(d.apps) || !Array.isArray(d.cats)) throw new Error('bad');
     if (!confirm(`Restore ${d.entries.length} entries from this backup? This replaces what is on this phone now.`)) return;
-    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, billing: d.billing || S.billing || {}, shifts: Array.isArray(d.shifts) ? d.shifts : [], online: d.online || null, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
+    S = Object.assign(defaults(), { entries: d.entries, apps: d.apps, cats: d.cats, routes: Array.isArray(d.routes) ? d.routes : defaults().routes, theme: d.theme || S.theme, goals: d.goals || S.goals, billing: d.billing || S.billing || {}, shifts: Array.isArray(d.shifts) ? d.shifts : [], trips: Array.isArray(d.trips) ? d.trips : S.trips, spots: Array.isArray(d.spots) ? d.spots : S.spots, online: d.online || null, weekStart: d.weekStart ?? 0, lastBackup: d.lastBackup ?? null });
     normalizeApps(); save(); applyTheme(); renderSettings(); toast('Backup restored');
   }).catch(() => toast('That file is not a FareFlow backup')).finally(() => ev.target.value = '');
 };
@@ -1098,7 +1160,7 @@ window.FF = {
   get S() { return S; },
   // Replace all data (after sign-in or sign-out). Does not trigger a sync.
   setState(next) { S = Object.assign(defaults(), next); normalizeApps(); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
-  persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline,
+  persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline, addFromTrip,
   // for bills.js
   save, happenedAt, fmt, dur, iso, parse, addDays, nice, routeName, splitRoute, isHourly, openReport, closeReport, THEMES, TERMINALS,
 };
@@ -1107,7 +1169,7 @@ window.FF = {
 // Shown when the app opens (and when it comes back after a while) if the driver is offline.
 let hiddenAt = 0;
 function remindOnline() {
-  if (S.online || document.documentElement.classList.contains('gated') || !$('#remind').hidden) return;
+  if (S.online || fTrip || document.documentElement.classList.contains('gated') || !$('#remind').hidden) return;
   $('#remind').hidden = false;
 }
 const closeRemind = () => { $('#remind').hidden = true; };

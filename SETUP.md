@@ -48,6 +48,7 @@ search, a CSV export, vehicle photos and a **Reset password** button.
 - **Table Editor** > `profiles`: one row per driver (name, mobile, vehicle number,
   make/model, colour, photo path, joined date, last active). You can edit or export it here.
 - **Storage** > `vehicle-photos`: the photos, one folder per driver.
+- `trips`: trips from the Android app's Start and End buttons that have no fare yet.
 - `records` and `user_settings`: each driver's fares, expenses, shifts and settings.
 
 ## Good to know

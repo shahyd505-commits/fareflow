@@ -29,6 +29,17 @@ create table if not exists public.records (
 );
 create index if not exists records_user_updated on public.records (user_id, updated_at);
 
+-- ---------- trips from the Start and End buttons, waiting for a fare ----------
+create table if not exists public.trips (
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  id         text not null check (char_length(id) <= 40),
+  data       jsonb not null,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default clock_timestamp(),
+  primary key (user_id, id)
+);
+create index if not exists trips_user_updated on public.trips (user_id, updated_at);
+
 -- ---------- per-driver settings (apps, routes, goals, theme, active shift) ----------
 create table if not exists public.user_settings (
   user_id    uuid primary key default auth.uid() references auth.users on delete cascade,
@@ -44,6 +55,8 @@ drop trigger if exists profiles_touch on public.profiles;
 create trigger profiles_touch before update on public.profiles for each row execute function public.touch();
 drop trigger if exists records_touch on public.records;
 create trigger records_touch before insert or update on public.records for each row execute function public.touch();
+drop trigger if exists trips_touch on public.trips;
+create trigger trips_touch before insert or update on public.trips for each row execute function public.touch();
 drop trigger if exists settings_touch on public.user_settings;
 create trigger settings_touch before insert or update on public.user_settings for each row execute function public.touch();
 
@@ -76,6 +89,7 @@ create trigger on_auth_user_created after insert on auth.users for each row exec
 -- ---------- row level security: each driver sees only their own data ----------
 alter table public.profiles enable row level security;
 alter table public.records enable row level security;
+alter table public.trips enable row level security;
 alter table public.user_settings enable row level security;
 
 drop policy if exists "read own profile or admin" on public.profiles;
@@ -94,12 +108,15 @@ grant update (full_name, vehicle_number, vehicle_model, vehicle_color, vehicle_p
 drop policy if exists "own records" on public.records;
 create policy "own records" on public.records for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "own trips" on public.trips;
+create policy "own trips" on public.trips for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
 drop policy if exists "own settings" on public.user_settings;
 create policy "own settings" on public.user_settings for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
-revoke all on public.records, public.user_settings from anon;
-grant select, insert, update on public.records, public.user_settings to authenticated;
+revoke all on public.records, public.trips, public.user_settings from anon;
+grant select, insert, update on public.records, public.trips, public.user_settings to authenticated;
 
 -- ---------- vehicle photos (private bucket, folder per driver) ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
