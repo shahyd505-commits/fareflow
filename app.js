@@ -46,10 +46,10 @@ const defaults = () => ({
   theme: 'lagoon',
   goals: { day: 0, week: 0, month: 0 },
   billing: {},     // bills.js: last receipt (R) and invoice (I) numbers, and the bank account shown on unpaid bills
-  shifts: [],      // finished shifts: { id, date (work day = day it started), start, end } in ms
+  shifts: [],      // finished shifts: { id, date (work day = day it started), start, end, breaks } in ms
   trips: [],       // logged with the Start and End buttons (trips.js), waiting for a fare
   spots: [],       // places the driver corrected: { p, lat, lng }
-  online: null,    // active shift: { id, date, start }
+  online: null,    // active shift: { id, date, start, breaks }
   lastBackup: null,
 });
 
@@ -157,28 +157,101 @@ const byTime = (a, b) => (happenedAt(b) || b.ts) - (happenedAt(a) || a.ts) || b.
 const hm = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`; };
 const shiftsOn = (lo, hi) => [...S.shifts, ...(S.online ? [{ ...S.online, end: null }] : [])].filter(x => x.date >= lo && x.date <= hi);
-const shiftMs = x => (x.end || Date.now()) - x.start;
+// Breaks pause the online time: shift.breaks = [{ s, e }], and the one still running has no e.
+const breaksOf = x => (x.breaks || []).map(b => ({ s: Math.max(b.s, x.start), e: Math.min(b.e || Date.now(), x.end || Date.now()) })).filter(b => b.e > b.s);
+const shiftMs = x => (x.end || Date.now()) - x.start - spanMs(breaksOf(x));
+const onBreak = () => S.online?.breaks?.find(b => !b.e);
+// The parts of a shift between its breaks.
+function workSpans(x) {
+  const out = []; let s = x.start;
+  breaksOf(x).forEach(b => { if (b.s > s) out.push({ s, e: b.s }); s = Math.max(s, b.e); });
+  const e = x.end || Date.now(); if (e > s) out.push({ s, e });
+  return out;
+}
+const breakText = a => `${a.length} break${a.length === 1 ? '' : 's'} · ${dur(spanMs(a))}`;
+function endBreak(at) {
+  const b = onBreak(); if (!b) return;
+  b.e = Math.max(at, b.s);
+  if (b.e - b.s < 30000) S.online.breaks = S.online.breaks.filter(x => x !== b); // tapped by mistake
+}
+// A trip started with the Start button during a break: the driver is working again.
+function tripStarted(t) {
+  const b = onBreak(); if (!b || t.s < b.s) return;
+  endBreak(t.s); toast('Break ended when your trip started');
+}
 function drawShiftBtn() {
   const b = $('#shiftBtn'); if (!b) return;
-  b.classList.toggle('on', !!S.online); b.classList.toggle('off', !S.online);
-  b.querySelector('span').textContent = S.online ? `Online · ${dur(Date.now() - S.online.start)}` : 'Offline';
+  const br = onBreak();
+  b.classList.toggle('on', !!S.online && !br); b.classList.toggle('brk', !!br); b.classList.toggle('off', !S.online);
+  b.querySelector('span').textContent = br ? `Break · ${dur(Date.now() - br.s)}` : S.online ? `Online · ${dur(shiftMs(S.online))}` : 'Offline';
+  tickCycle();
 }
 function goOnline(msg) {
   S.online = { id: uid(), date: today(), start: Date.now() };
   save(); toast(msg || 'You are online. Trips count toward ' + nice(parse(S.online.date)));
 }
-$('#shiftBtn').onclick = () => {
-  if (!S.online) {
-    goOnline();
-  } else {
-    const o = S.online;
-    if (!confirm(`Go offline and end this shift?\nStarted ${hm(o.start)} · ${dur(Date.now() - o.start)} online`)) return;
-    S.shifts.push({ ...o, end: Date.now() }); S.online = null; save();
-    toast('Shift ended · ' + dur(Date.now() - o.start));
-  }
-  drawShiftBtn(); resetForm(); anchor = parse(workDay());
+function drawShift() {
+  drawShiftBtn();
   if ($('#view-home').classList.contains('active')) renderHome();
   if ($('#view-calendar').classList.contains('active')) renderCalendar();
+}
+
+// ---------- ride cycle sheet: offline reminder, break and resume, end of shift ----------
+// Every version closes with #remindLater, which is also what the Android app's back button taps.
+const CAR = '<path d="M5 17h14M3 13l2-5.5A2 2 0 0 1 6.9 6h10.2a2 2 0 0 1 1.9 1.5L21 13v4a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-1h-11v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>';
+const CUP = '<path d="M5 9h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M9 3v2.5M13 3v2.5"/>';
+const STOP = '<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>';
+const CYCLE = {
+  offline: { icon: CAR, title: 'You are offline', text: () => 'Turn on your ride cycle so every fare until you go offline counts toward this shift, even after midnight.',
+    btns: [['primary', 'remindGo', 'Go online']], close: 'Not now' },
+  online: { icon: CAR, title: 'You are online', text: () => `${dur(shiftMs(S.online))} online since ${hm(S.online.start)}.${breaksOf(S.online).length ? ` ${breakText(breaksOf(S.online))}.` : ''}`,
+    btns: [['primary amber', 'breakGo', 'Take a break'], ['danger', 'shiftEnd', 'End shift']], close: 'Close' },
+  break: { icon: CUP, cls: 'amber', title: 'You are on a break', text: () => `${dur(Date.now() - onBreak().s)} so far, since ${hm(onBreak().s)}. Your online time is paused.`,
+    btns: [['primary', 'breakEnd', 'Resume shift'], ['danger', 'shiftEnd', 'End shift']], close: 'Close' },
+  end: { icon: STOP, cls: 'red', title: 'End this shift?', text: () => 'You will go offline. You can’t reopen a shift after it ends.', body: endFacts,
+    btns: [['primary red', 'shiftEndYes', 'Yes, end shift']], close: 'No, keep it going' },
+};
+function endFacts() {
+  const o = S.online, br = breaksOf(o), list = S.entries.filter(e => e.shift === o.id), n = list.reduce((t, e) => t + tripsOf(e), 0);
+  return `<div class="facts">${kv('Started', hm(o.start))}${kv('Online time', dur(shiftMs(o)))}${br.length ? kv('Breaks', `${dur(spanMs(br))} <em>${br.length}×</em>`) : ''}${kv('Trips', n)}${kv('Income', 'MVR ' + fmt(sumOf(list.filter(e => e.type === 'income'))))}</div>`;
+}
+let cycle = null; // the version on screen
+function openCycle(k) {
+  const c = CYCLE[k]; cycle = k; closePop();
+  $('#remind .box').innerHTML = `<div class="big ${c.cls || ''}"><svg viewBox="0 0 24 24">${c.icon}</svg></div><h2 id="remindT">${c.title}</h2><p id="remindP">${c.text()}</p>${c.body ? c.body() : ''}`
+    + c.btns.map(([cls, id, label]) => `<button class="${cls}" id="${id}" type="button">${label}</button>`).join('')
+    + `<button class="ghost" id="remindLater" type="button">${c.close}</button>`;
+  $('#remind').hidden = false;
+}
+const closeCycle = () => { $('#remind').hidden = true; cycle = null; };
+// Keep the minutes right while it is open, and close it if another phone changed the shift meanwhile.
+function tickCycle() {
+  if (!cycle) return;
+  const now = !S.online ? 'offline' : onBreak() ? 'break' : 'online';
+  if (cycle !== now && !(cycle === 'end' && S.online)) return closeCycle();
+  $('#remindP').textContent = CYCLE[cycle].text();
+}
+const CYCLE_DO = {
+  remindGo() { if (S.online) return; goOnline(); drawShiftBtn(); resetForm(); anchor = parse(workDay()); refresh(); },
+  breakGo() { if (!S.online || onBreak()) return; S.online.breaks = [...(S.online.breaks || []), { s: Date.now() }]; save(); toast('Break started. Your online time is paused.'); drawShift(); },
+  breakEnd() { const b = onBreak(); if (!b) return; const ms = Date.now() - b.s; endBreak(Date.now()); save(); toast(`Back online · ${dur(ms)} break`); drawShift(); },
+  shiftEndYes() {
+    if (!S.online) return;
+    const end = Date.now(); endBreak(end);
+    const x = { ...S.online, end };
+    S.shifts.push(x); S.online = null; save(); toast('Shift ended · ' + dur(shiftMs(x)) + ' online');
+    resetForm(); anchor = parse(workDay()); drawShift();
+  },
+};
+$('#remind').onclick = ev => {
+  if (ev.target.closest('.bg, #remindLater')) return closeCycle();
+  const id = ev.target.closest('button')?.id;
+  if (id === 'shiftEnd') return openCycle('end');
+  if (CYCLE_DO[id]) { closeCycle(); CYCLE_DO[id](); }
+};
+$('#shiftBtn').onclick = () => {
+  if (S.online) return openCycle(onBreak() ? 'break' : 'online');
+  goOnline(); resetForm(); anchor = parse(workDay()); drawShift();
 };
 setInterval(drawShiftBtn, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') drawShiftBtn(); });
@@ -306,12 +379,13 @@ function renderHome() {
   if (popFor && !document.contains(popFor)) closePop();
 
   // shift hours for this period
-  const sh = shiftsOn(lo, hi), ms = sh.reduce((t, x) => t + shiftMs(x), 0), hrs = ms / 3600000;
+  const sh = shiftsOn(lo, hi), ms = sh.reduce((t, x) => t + shiftMs(x), 0), hrs = ms / 3600000, brk = sh.flatMap(breaksOf);
+  const brkInfo = brk.length ? `<span><i class="brk"></i>${breakText(brk)}</span>` : '';
   const si = $('#shiftInfo');
   if (sh.length && period === 'day') {
     si.hidden = false;
-    si.innerHTML = sh.map(x => `<span><i class="${x.end ? '' : 'live'}"></i>${hm(x.start)} → ${x.end ? hm(x.end) + (iso(new Date(x.end)) !== x.date ? ' <em>next day</em>' : '') : 'now'}</span>`).join('') + `<b>${dur(ms)} online</b>`;
-  } else if (sh.length) { si.hidden = false; si.innerHTML = `<span><i></i>${sh.length} shift${sh.length > 1 ? 's' : ''}</span><b>${dur(ms)} online</b>`; }
+    si.innerHTML = sh.map(x => `<span><i class="${x.end ? '' : 'live'}"></i>${hm(x.start)} → ${x.end ? hm(x.end) + (iso(new Date(x.end)) !== x.date ? ' <em>next day</em>' : '') : 'now'}</span>`).join('') + brkInfo + `<b>${dur(ms)} online</b>`;
+  } else if (sh.length) { si.hidden = false; si.innerHTML = `<span><i></i>${sh.length} shift${sh.length > 1 ? 's' : ''}</span>${brkInfo}<b>${dur(ms)} online</b>`; }
   else si.hidden = true;
 
   // bento tiles
@@ -462,7 +536,7 @@ function stats(lo, hi) {
   const on = new Set(shiftsOn(lo, hi).map(x => x.date)), timed = inc.filter(e => on.has(e.date));
   const perH = hrs >= 0.1 ? sumOf(timed) / hrs : 0, tripsH = hrs >= 0.1 ? timed.reduce((t, e) => t + tripsOf(e), 0) / hrs : 0;
   const fares = inc.filter(isFare), n = fares.reduce((t, e) => t + tripsOf(e), 0);
-  return { list, inc, exp, I, E, avg: n ? sumOf(fares) / n : 0, B: sumOf(inc.filter(e => e.bonus)), N: I - E, trips, hrs, perH, tripsH, ms, shifts: shiftsOn(lo, hi).length, days };
+  return { list, inc, exp, I, E, avg: n ? sumOf(fares) / n : 0, B: sumOf(inc.filter(e => e.bonus)), N: I - E, trips, hrs, perH, tripsH, ms, shifts: shiftsOn(lo, hi).length, brk: shiftsOn(lo, hi).flatMap(breaksOf), days };
 }
 // ---------- productivity: how much of the online time was spent on trips ----------
 // When each trip ran: fares logged with Start and End, hourly trips, and logged trips still waiting for a fare.
@@ -487,11 +561,12 @@ const mergeSpans = a => a.reduce((out, x) => {
   return out;
 }, []);
 const spanMs = a => a.reduce((t, x) => t + x.e - x.s, 0);
+const overlap = (a, b) => a.flatMap(x => b.map(y => ({ s: Math.max(x.s, y.s), e: Math.min(x.e, y.e) })).filter(z => z.e > z.s));
 // Only days where at least half the trips have times are measured: the rest would look idle when they were not.
 function productivity(lo, hi) {
   const spans = tripSpans(), days = new Map();
-  const w = { on: 0, busy: 0, trips: 0, missing: 0, days: 0, skipped: 0, loose: [], waits: [], shifts: [], hours: [...Array(24)].map(() => ({ on: 0, busy: 0 })) };
-  shiftsOn(lo, hi).forEach(x => { if (!days.has(x.date)) days.set(x.date, []); days.get(x.date).push({ s: x.start, e: x.end || Date.now(), live: !x.end }); });
+  const w = { on: 0, busy: 0, brk: 0, trips: 0, missing: 0, days: 0, skipped: 0, loose: [], waits: [], shifts: [], hours: [...Array(24)].map(() => ({ on: 0, busy: 0 })) };
+  shiftsOn(lo, hi).forEach(x => { if (!days.has(x.date)) days.set(x.date, []); days.get(x.date).push({ s: x.start, e: x.end || Date.now(), live: !x.end, breaks: breaksOf(x), work: workSpans(x) }); });
   let fares = 0, fareMs = 0;
   const byHour = (key, a) => a.forEach(({ s, e }) => { while (s < e) { const d = new Date(s), next = Math.min(e, d.setMinutes(60, 0, 0)); w.hours[new Date(s).getHours()][key] += next - s; s = next; } });
   for (const [date, shifts] of days) {
@@ -508,18 +583,20 @@ function productivity(lo, hi) {
     w.days++; w.trips += timed.size; w.missing += missing;
     const paid = new Map();
     shifts.forEach((x, i) => {
-      const busy = mergeSpans(inShift[i]), withFare = inShift[i].filter(t => t.entry);
-      w.on += x.e - x.s; w.busy += spanMs(busy); w.shifts.push({ ...x, busy });
-      fareMs += spanMs(mergeSpans(withFare)); withFare.forEach(t => paid.set(t.entry.id, t.entry.amount));
-      if (!missing) for (let j = 1; j < busy.length; j++) w.waits.push({ s: busy[j - 1].e, e: busy[j].s });
-      byHour('on', [x]); byHour('busy', busy);
+      const trips = mergeSpans(inShift[i]), busy = overlap(trips, x.work), withFare = inShift[i].filter(t => t.entry);
+      w.on += spanMs(x.work); w.brk += spanMs(x.breaks); w.busy += spanMs(busy); w.shifts.push({ ...x, busy });
+      fareMs += spanMs(overlap(mergeSpans(withFare), x.work)); withFare.forEach(t => paid.set(t.entry.id, t.entry.amount));
+      if (!missing) for (let j = 1; j < trips.length; j++) { // a break in between was not waiting
+        const s = trips[j - 1].e, e = trips[j].s, ms = spanMs(overlap([{ s, e }], x.work)); if (ms > 0) w.waits.push({ s, ms });
+      }
+      byHour('on', x.work); byHour('busy', busy);
     });
     paid.forEach(v => fares += v);
   }
   w.pct = pct(w.busy, w.on);
   w.ok = w.days > 0 && w.on >= 6 * 60000;
-  w.avgWait = w.waits.length ? spanMs(w.waits) / w.waits.length : 0;
-  w.longest = w.waits.reduce((a, x) => !a || x.e - x.s > a.e - a.s ? x : a, null);
+  w.avgWait = w.waits.length ? w.waits.reduce((t, x) => t + x.ms, 0) / w.waits.length : 0;
+  w.longest = w.waits.reduce((a, x) => !a || x.ms > a.ms ? x : a, null);
   w.perTripHour = fareMs >= 6 * 60000 ? fares / (fareMs / 3600000) : 0;
   return w;
 }
@@ -538,7 +615,7 @@ function hourRank(w) {
 }
 // One day: each shift as a strip, trips filled in.
 const shiftStrips = w => w.shifts.map(x => { const at = t => ((t - x.s) / (x.e - x.s) * 100).toFixed(2);
-  return `<div class="strip" role="img" aria-label="${x.busy.map(b => `Trip ${hm(b.s)} to ${hm(b.e)}`).join(', ') || 'No trips'}">${x.busy.map(b => `<i style="left:${at(b.s)}%;width:${(at(b.e) - at(b.s)).toFixed(2)}%"></i>`).join('')}</div>
+  return `<div class="strip" role="img" aria-label="${x.busy.map(b => `Trip ${hm(b.s)} to ${hm(b.e)}`).join(', ') || 'No trips'}${x.breaks.map(b => `, break ${hm(b.s)} to ${hm(b.e)}`).join('')}">${x.breaks.map(b => `<i class="brk" style="left:${at(b.s)}%;width:${(at(b.e) - at(b.s)).toFixed(2)}%"></i>`).join('')}${x.busy.map(b => `<i style="left:${at(b.s)}%;width:${(at(b.e) - at(b.s)).toFixed(2)}%"></i>`).join('')}</div>
     <div class="sparkX"><span>${hm(x.s)}</span><span>${x.live ? 'now' : hm(x.e)}</span></div>`; }).join('');
 // Several days: how busy each hour of the day was. tap: columns open a bubble (dashboard only).
 function hourCols(w, tap) {
@@ -561,7 +638,7 @@ document.addEventListener('click', ev => {
   closePop(); closeReport(); openEdit(b.dataset.fix);
 });
 const prodRows = w => kv('On trips', dur(w.busy)) + kv('Without a passenger', dur(w.on - w.busy))
-  + (w.waits.length ? kv('Average wait', dur(w.avgWait)) + kv('Longest wait', `${dur(w.longest.e - w.longest.s)} <em>${w.days > 1 ? nice(new Date(w.longest.s)) + ', ' : ''}${hm(w.longest.s)}</em>`) : '')
+  + (w.waits.length ? kv('Average wait', dur(w.avgWait)) + kv('Longest wait', `${dur(w.longest.ms)} <em>${w.days > 1 ? nice(new Date(w.longest.s)) + ', ' : ''}${hm(w.longest.s)}</em>`) : '')
   + (w.perTripHour ? kv('Fares per trip hour', fmt(w.perTripHour)) : '');
 const prodSec = (w, chart) => w.ok ? sec('Productivity', kv('Online time on trips', w.pct + '%') + chart(w) + prodRows(w) + prodNote(w)) : '';
 function drawProductivity(lo, hi) {
@@ -575,7 +652,7 @@ function drawProductivity(lo, hi) {
   const note = w.skipped ? `${w.skipped} day${w.skipped === 1 ? '' : 's'} without enough trip times left out.` : '';
   $('#prodCard').innerHTML = `<div data-tip="prod" role="button" tabindex="0"><div class="prodTop"><b>${w.pct}%</b><span>of your online time was on trips</span></div>
       ${period === 'day' ? shiftStrips(w) : `<div class="strip" role="img" aria-label="${w.pct}% on trips"><i style="left:0;width:${w.pct}%"></i></div>`}
-      <div class="prodKey"><span><i></i>On trips <b>${dur(w.busy)}</b></span><span><i class="w"></i>No passenger <b>${dur(w.on - w.busy)}</b></span></div></div>`
+      <div class="prodKey"><span><i></i>On trips <b>${dur(w.busy)}</b></span><span><i class="w"></i>No passenger <b>${dur(w.on - w.busy)}</b></span>${w.brk ? `<span><i class="brk"></i>Break <b>${dur(w.brk)}</b></span>` : ''}</div></div>`
     + (period === 'day' ? '' : `<h3 class="prodH">Busy by hour of the day</h3>${hourCols(w, true)}`)
     + prodNote(w) + (note ? `<p class="prodHint">${note}</p>` : '');
 }
@@ -658,14 +735,14 @@ const TIPS = {
   hours() {
     const { cur: c, prev: p, prevL } = periodStats();
     return head('Time online', dur(c.ms)) + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.perH) : '–', 'pos') + kv('Trips per hour', c.hrs >= 0.1 ? c.tripsH.toFixed(1) : '–')
-      + kv('Shifts', c.shifts) + (c.hrs >= 0.1 && p.hrs >= 0.1 ? cmp(c.perH, p.perH, prevL) : '');
+      + kv('Shifts', c.shifts) + (c.brk.length ? kv('Breaks', `${dur(spanMs(c.brk))} <em>${c.brk.length}×</em>`) : '') + (c.hrs >= 0.1 && p.hrs >= 0.1 ? cmp(c.perH, p.perH, prevL) : '');
   },
   prod() {
     const r = range(), pr = prevRange(r), w = productivity(iso(r[0]), iso(r[1])), p = productivity(iso(pr[0]), iso(pr[1]));
     const { cur: c, prevL } = periodStats(), rank = period === 'day' ? null : hourRank(w), d = w.pct - p.pct;
     return head('Productivity', w.pct + '%') + prodRows(w) + (w.perTripHour && c.hrs >= 0.1 ? kv('Income per online hour', fmt(c.perH)) : '')
       + (rank ? kv('Busiest hour', `${hourSpan(rank.best[0])} <em>${rank.best[1]}%</em>`) + kv('Quietest hour', `${hourSpan(rank.quiet[0])} <em>${rank.quiet[1]}%</em>`) : '')
-      + '<p class="pTxt">Time without a passenger includes pickups and breaks taken while online.</p>'
+      + '<p class="pTxt">Time without a passenger includes pickups. Breaks you start in the app are left out.</p>'
       + (p.ok ? `<p class="pFoot">${d ? `<b class="${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)} pts</b> vs` : 'Same as'} ${prevL} (${p.pct}%)</p>` : '');
   },
   prodHour(h) {
@@ -764,7 +841,7 @@ function dayReport(k) {
       + (sameWd.length ? kv(`Vs your usual ${DAYS[d.getDay()]}`, `${up(f.N, wdN)} <em>avg ${fmt(wdN)}</em>`) : '')
       + (goal ? kv('Daily goal', `${pct(f.I, goal)}% <em>of ${fmt(goal)}</em>`, f.I >= goal ? 'pos' : '') : ''))
     + sec('Time on the road',
-      (f.sh.length ? f.sh.map(x => kv('Shift', `${hm(x.start)} → ${x.end ? hm(x.end) : 'now'}`)).join('') : '')
+      (f.sh.length ? f.sh.map(x => kv('Shift', `${hm(x.start)} → ${x.end ? hm(x.end) : 'now'}`) + breaksOf(x).map(b => kv('Break', `${hm(b.s)} → ${b.e < (x.end || Date.now()) || x.end ? hm(b.e) : 'now'} <em>${dur(b.e - b.s)}</em>`)).join('')).join('') : '')
       + kv('Online', f.hrs >= 0.1 ? dur(f.ms) : '–') + kv('Income per hour', f.hrs >= 0.1 ? fmt(f.perH) : '–') + kv('Trips per hour', f.hrs >= 0.1 ? f.tripsH.toFixed(1) : '–')
       + (f.first ? kv('First and last fare', `${hm(f.first)} – ${hm(f.last)}`) : ''))
     + prodSec(productivity(k, k), shiftStrips)
@@ -803,7 +880,7 @@ function monthReport() {
     + sec('Daily income', spark)
     + sec('Driving', kv('Days driven', `${dn.length} <em>of ${daysSoFar || nDays}</em>`) + kv('Avg net per driving day', dn.length ? fmt(dn.reduce((t, x) => t + x[1], 0) / dn.length) : '–')
       + kv('Avg trips per day', dn.length ? (c.trips / dn.length).toFixed(1) : '–') + kv('Profit margin', c.I ? pct(c.N, c.I) + '%' : '–')
-      + kv('Time online', c.hrs >= 0.1 ? `${dur(c.ms)} <em>${c.shifts} shift${c.shifts === 1 ? '' : 's'}</em>` : '–') + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.perH) : '–')
+      + kv('Time online', c.hrs >= 0.1 ? `${dur(c.ms)} <em>${c.shifts} shift${c.shifts === 1 ? '' : 's'}</em>` : '–') + (c.brk.length ? kv('Breaks', `${dur(spanMs(c.brk))} <em>${c.brk.length}×</em>`) : '') + kv('Income per hour', c.hrs >= 0.1 ? fmt(c.perH) : '–')
       + kv('Avg fare', c.avg ? fmt(c.avg) : '–') + (fares.length ? kv('Highest fare', fmt(Math.max(...fares))) : ''))
     + prodSec(productivity(lo, hi), w => hourCols(w))
     + sec('Best days', dn.slice(0, 3).map(([k, v]) => kv(nice(parse(k)), fmt(v), 'pos')).join('') || '<div class="emptyMini">No days yet.</div>')
@@ -1031,7 +1108,7 @@ function pickTrip(id) {
   }
   drawForm();
 }
-function addFromTrip(id) { closeRemind(); resetForm(); show('add'); pickTrip(id); }
+function addFromTrip(id) { closeCycle(); resetForm(); show('add'); pickTrip(id); }
 
 function drawForm() {
   $$('#typeSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === fType));
@@ -1157,7 +1234,7 @@ $('#entryForm').onsubmit = ev => {
   save();
   const past = entry.date === today() ? '' : ' to ' + nice(parse(entry.date));
   const got = amount + (bonusOnly ? 0 : bonus);
-  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(got)} saved${past}` + (bonus > 0 && !bonusOnly ? ` (incl. ${fmt(bonus)} bonus)` : '') + (autoOn ? ' · you are now online' : '') : `−${fmt(amount)} saved${past}`));
+  toast(prev ? 'Updated' : (fType === 'income' ? `+${fmt(got)} saved${past}` + (bonus > 0 && !bonusOnly ? ` (incl. ${fmt(bonus)} bonus)` : '') + (autoOn ? ' · you are now online' : onBreak() ? ' · you are still on a break' : '') : `−${fmt(amount)} saved${past}`));
   anchor = parse(entry.date);
   resetForm(); show('home');
 };
@@ -1302,7 +1379,7 @@ window.FF = {
   get S() { return S; },
   // Replace all data (after sign-in or sign-out). Does not trigger a sync.
   setState(next) { S = Object.assign(defaults(), next); normalizeApps(); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
-  persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline, addFromTrip,
+  persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline, addFromTrip, tripStarted,
   // for bills.js
   save, happenedAt, fmt, dur, iso, parse, addDays, nice, routeName, splitRoute, isHourly, openReport, closeReport, THEMES, TERMINALS,
 };
@@ -1312,15 +1389,8 @@ window.FF = {
 let hiddenAt = 0;
 function remindOnline() {
   if (S.online || fTrip || document.documentElement.classList.contains('gated') || !$('#remind').hidden) return;
-  $('#remind').hidden = false;
+  openCycle('offline');
 }
-const closeRemind = () => { $('#remind').hidden = true; };
-$('#remindGo').onclick = () => {
-  closeRemind(); if (S.online) return;
-  goOnline(); drawShiftBtn(); resetForm(); anchor = parse(workDay()); refresh();
-};
-$('#remindLater').onclick = closeRemind;
-$('#remind .bg').onclick = closeRemind;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') hiddenAt = Date.now();
   else if (hiddenAt && Date.now() - hiddenAt > 10 * 60e3) remindOnline();
