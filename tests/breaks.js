@@ -56,10 +56,33 @@ module.exports = async ({ device, srv, ok, shot }) => {
     ok(await page.evaluate(t => FF.S.online.breaks[0].e === t, now - 10 * M) && (await text(page, '#shiftBtn')).startsWith('Online'), 'break ended when the trip started');
     await ctx.close(); }
 
+  // 30b. the floating buttons go away on a break, after a running trip, and come back
+  { const { ctx, page } = await device(false, seed());
+    await ctx.addInitScript(() => { const st = window.phone = { on: true, trips: [], calls: [] };
+      const kept = sessionStorage.getItem('on'); if (kept) st.on = kept === '1';
+      window.FareFlowAndroid = { trips: () => JSON.stringify({ dev: 'd', trips: st.trips }), tripsTaken(s) { st.trips = st.trips.filter(t => !JSON.parse(s).includes(t.id)); },
+        tripTab: () => JSON.stringify({ on: st.on, place: true, over: true, note: true, size: 100, opacity: 100 }),
+        setTripTab(on) { st.on = on; st.calls.push(on); sessionStorage.setItem('on', on ? '1' : '0'); } }; });
+    await page.reload(); await page.waitForTimeout(500);
+    const on = () => page.evaluate(() => phone.on), tap = async id => { await page.click('#shiftBtn'); await page.click(id); await page.waitForTimeout(100); };
+    ok(await on(), 'floating buttons are on while online');
+    await tap('#breakGo'); ok(!await on(), 'a break hides them');
+    await page.click('.tabs [data-v=settings]'); ok((await text(page, '#sv-trip')) === 'Hidden on your break', 'Settings says why');
+    await page.reload(); await page.waitForTimeout(500); ok(!await on(), 'they stay away after reopening the app');
+    await tap('#breakEnd'); ok(await on(), 'Resume brings them back');
+    await page.evaluate(() => { phone.trips = [{ id: 'r', s: Date.now() - 6e4 }]; FFTrips.fromPhone(); });
+    await tap('#breakGo'); ok(await on(), 'a running trip keeps them');
+    await page.evaluate(() => { Object.assign(phone.trips[0], { e: Date.now(), wait: true }); FFTrips.fromPhone(); }); ok(await on(), 'until its end place is known');
+    await page.evaluate(() => { delete phone.trips[0].wait; FFTrips.fromPhone(); }); ok(!await on(), 'then they go');
+    await page.click('#shiftBtn'); await page.click('#shiftEnd'); await page.click('#shiftEndYes'); ok(await on(), 'ending the shift from a break brings them back');
+    await page.evaluate(() => { FareFlowAndroid.setTripTab(false); phone.calls = []; });
+    await page.click('#shiftBtn'); await tap('#breakGo'); await tap('#breakEnd'); ok(!await on() && await page.evaluate(() => !phone.calls.length), 'buttons the driver switched off stay off');
+    await ctx.close(); }
+
   // 31. a break reaches the driver's other phone
-  { const login = async () => { const d = await device(true); await d.page.fill('#loginForm [name=mobile]', '9876543'); await d.page.fill('#loginForm [name=password]', 'reset99'); await d.page.click('#loginForm button[type=submit]'); await d.page.waitForTimeout(800); return d; };
-    const A = await login(), B = await login();
-    if (await A.page.isVisible('#remindGo')) await A.page.click('#remindGo'); else if (!await A.page.evaluate(() => !!FF.S.online)) await A.page.click('#shiftBtn');
+  { const A = await device(true), B = await device(true), sign = async (p, form, x) => { for (const [k, v] of Object.entries({ mobile: '9990031', password: 'secret12', ...x })) await p.fill(`${form} [name=${k}]`, v); await p.click(`${form} button[type=submit]`); await p.waitForTimeout(800); };
+    await A.page.click('#gateSeg button[data-m=register]'); await sign(A.page, '#registerForm', { full_name: 'Break Driver', vehicle_number: 'B-1' });
+    await sign(B.page, '#loginForm'); await A.page.click('#shiftBtn');
     await A.page.click('#shiftBtn'); await A.page.click('#breakGo'); await A.page.waitForTimeout(1800);
     await B.page.evaluate(() => FFCloud.sync()); await B.page.waitForTimeout(200);
     ok((await text(B.page, '#shiftBtn')).startsWith('Break'), 'the other phone shows the break');

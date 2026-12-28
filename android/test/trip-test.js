@@ -91,7 +91,7 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
 
   // drag to the other side, then undo
   adb('shell', 'input keyevent 3'); await sleep(1500);
-  const [l, t] = floating().tab; adb('shell', `input swipe ${l + 46 * px} ${t + 15 * px} ${20 * px} ${t + 200 * px} 600`); await sleep(1000);
+  const [l, t] = floating().tab; adb('shell', `input swipe ${l + 46 * px} ${t + 15 * px} ${20 * px} ${t + 200 * px} 2000`); await sleep(1000); // slow: adb's last step before letting go can be 100 ms short of the end
   const m = floating().tab; ok(m[0] < 20 && Math.abs(m[1] - t - 185 * px) < 25 * px, 'dragging moves the buttons to the other side'); await shot('t7-moved');
   tapTab(START); await sleep(1500); const u = floating().note; tap((u[0] + u[2]) / 2, u[3] - 35 * px); await sleep(1500);
   ok(!(await trips()).length && await js('FF.S.trips.length') === 0, 'Undo removes the trip');
@@ -102,9 +102,21 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   tapTab(START); await sleep(9000);
   const pages = await (await fetch('http://127.0.0.1:9333/json')).json().catch(() => []);
   ok(pages.some(p => p.url.startsWith(SITE)), 'the page opens out of sight to save it');
-  launch(); await sleep(6000); await connect().catch(() => 0);
+  launch(); await sleep(6000); await connect(localPage).catch(() => 0); // a new page: without this it is the live site's
+  await until(() => js('typeof FFTrips?.breakTab === "function" && typeof FFAndroid === "object"'), 'the reopened page is this version too');
   ok((await trips()).length === 1, 'the trip is still running when FareFlow opens again'); await shot('t8-reopened');
   adb('shell', 'input keyevent 3'); await sleep(1500); ok(!!floating().tab, 'the buttons return when FareFlow is left'); launch(); await sleep(1500);
+
+  // a break hides the buttons, but not before the running trip has ended
+  const dial = async () => { adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000); };
+  await js('document.querySelector("#gate").hidden = true; document.documentElement.classList.remove("gated"); FFTrips.fromPhone(); if (!FF.S.online) document.querySelector("#shiftBtn").click(); document.querySelector("#shiftBtn").click(); document.querySelector("#breakGo").click()');
+  await dial(); ok(!!floating().tab && (await trips()).some(x => !x.e), 'on a break the buttons stay while a trip runs');
+  tapTab(END); await until(async () => !floating().tab, 'and go away once it has ended'); await shot('t9-break');
+  ok(!adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'their notification too');
+  launch(); await sleep(2000); await dial(); ok(!floating().tab, 'opening FareFlow does not bring them back');
+  launch(); await sleep(1500); await js('document.querySelector("#shiftBtn").click(); document.querySelector("#breakEnd").click()'); await sleep(1000);
+  ok(front(), 'Resume asks nothing'); await dial(); ok(!!floating().tab, 'Resume brings the buttons back'); await shot('t10-resumed'); launch(); await sleep(1500);
+
   await js('FareFlowAndroid.setTripTab(false)'); await sleep(1000); adb('shell', 'input keyevent 3'); await sleep(1500);
   ok(!floating().tab && (await trips()).every(x => x.e), 'switching off removes the buttons and ends the trip');
   finish();
