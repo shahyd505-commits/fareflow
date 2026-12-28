@@ -97,6 +97,8 @@ const routeName = id => S.routes.find(r => r.id === id)?.name || '';
 const tripsOf = e => e.type !== 'income' || e.bonus ? 0 : (e.trips || 1);
 const isHourly = e => e.app === HOURLY.id;
 const notHourly = a => a.filter(e => !isHourly(e));
+const onRoutes = a => a.filter(e => !isHourly(e) && !e.bonus); // bonuses have no route: route lists show them on a line of their own
+const bonusCount = n => `${n} bonus${n === 1 ? '' : 'es'}`;
 const isFare = e => e.type === 'income' && !e.bonus && !isHourly(e); // a regular fare: what "average fare" is made of
 // Hourly trips run from a start to an end clock time ("22:30"). An end before the start is the next day.
 const minsBetween = (a, b) => { const m = t => { const [h, n] = t.split(':').map(Number); return h * 60 + n; }; return a && b ? (m(b) - m(a) + 1440) % 1440 : 0; };
@@ -392,7 +394,7 @@ function renderHome() {
   // bento tiles
   const { avg: fareAvg, B } = stats(lo, hi), bonusN = inc.filter(e => e.bonus).length;
   const rt = {};
-  notHourly(inc).forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0, routeName(e.route) ? e.route : '']; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
+  onRoutes(inc).forEach(e => { const k = routeName(e.route) || 'No route chosen'; rt[k] = rt[k] || [0, 0, routeName(e.route) ? e.route : '']; rt[k][0] += tripsOf(e); rt[k][1] += e.amount; });
   const rr = Object.entries(rt).sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]);
   let best = ['–', 'no fares yet'];
   if (period === 'day') {
@@ -441,8 +443,9 @@ function renderHome() {
 
   // per route
   const topTrips = rr[0]?.[1][0] || 1;
-  $('#perRoute').innerHTML = rr.length ? rr.slice(0, 6).map(([n, [c, v, rid]]) => `<div class="routeRow" data-tip="route" data-arg="${esc(rid)}" role="button" tabindex="0"><div class="t"><span>${esc(n)}</span><span><span class="muted">${c} trip${c > 1 ? 's' : ''} · </span><b>${fmt(v)}</b></span></div>
-    <div class="bar"><i style="width:${(c / topTrips * 100).toFixed(1)}%"></i></div></div>`).join('') : '<div class="emptyMini">No trips in this period.</div>';
+  const bonusRow = bonusN ? `<div class="routeRow" data-tip="bonus" role="button" tabindex="0"><div class="t"><span>Bonuses</span><span><span class="muted">${bonusCount(bonusN)} · </span><b>${fmt(B)}</b></span></div></div>` : '';
+  $('#perRoute').innerHTML = rr.length || bonusN ? rr.slice(0, 6).map(([n, [c, v, rid]]) => `<div class="routeRow" data-tip="route" data-arg="${esc(rid)}" role="button" tabindex="0"><div class="t"><span>${esc(n)}</span><span><span class="muted">${c} trip${c > 1 ? 's' : ''} · </span><b>${fmt(v)}</b></span></div>
+    <div class="bar"><i style="width:${(c / topTrips * 100).toFixed(1)}%"></i></div></div>`).join('') + bonusRow : '<div class="emptyMini">No trips in this period.</div>';
 
   // per category donut
   const cats = {};
@@ -730,8 +733,8 @@ const TIPS = {
   },
   routes() {
     const { cur: c } = periodStats();
-    const rs = sumBy(notHourly(c.inc), 'route').sort((x, y) => y[1].n - x[1].n || y[1].v - x[1].v).slice(0, 4).map(([id, x]) => kv(esc(routeName(id) || 'No route'), `${x.n}× <em>avg ${fmt(x.v / x.n)}</em>`)).join('');
-    return head('Top routes', c.trips + ' trips') + (rs || kv('No trips yet', ''));
+    const rs = sumBy(onRoutes(c.inc), 'route').sort((x, y) => y[1].n - x[1].n || y[1].v - x[1].v).slice(0, 4).map(([id, x]) => kv(esc(routeName(id) || 'No route'), `${x.n}× <em>avg ${fmt(x.v / x.n)}</em>`)).join('');
+    return head('Top routes', c.trips + ' trips') + (rs || kv('No trips yet', '')) + (c.B ? kv('Bonuses', fmt(c.B)) : '');
   },
   hours() {
     const { cur: c, prev: p, prevL } = periodStats();
@@ -772,8 +775,8 @@ const TIPS = {
   },
   route(id) {
     const { cur: c, prev: p, prevL } = periodStats();
-    const a = notHourly(c.inc).filter(e => (e.route || '') === id), I = sumOf(a), n = a.reduce((t, e) => t + tripsOf(e), 0);
-    const ap = sumBy(a, 'app')[0], pn = notHourly(p.inc).filter(e => (e.route || '') === id).reduce((t, e) => t + tripsOf(e), 0);
+    const a = onRoutes(c.inc).filter(e => (e.route || '') === id), I = sumOf(a), n = a.reduce((t, e) => t + tripsOf(e), 0);
+    const ap = sumBy(a, 'app')[0], pn = onRoutes(p.inc).filter(e => (e.route || '') === id).reduce((t, e) => t + tripsOf(e), 0);
     return head(esc(routeName(id) || 'No route chosen'), n + ' trip' + (n === 1 ? '' : 's')) + kv('Income', fmt(I)) + kv('Avg fare', n ? fmt(I / n) : '–')
       + kv('Share of trips', pct(n, c.trips) + '%') + (ap ? kv('Mostly on', esc(appName(ap[0]))) : '')
       + (n || pn ? `<p class="pFoot">${pn} trip${pn === 1 ? '' : 's'} ${prevL}</p>` : '');
@@ -832,7 +835,8 @@ function dayReport(k) {
   const wdN = sameWd.length ? sameWd.reduce((t, x) => t + x.N, 0) / sameWd.length : 0;
   const goal = +(S.goals?.day) || 0;
   const apps = sumBy(notHourly(f.inc), 'app').map(([id, x]) => [esc(appName(id)), x.v, `${x.n} trip${x.n === 1 ? '' : 's'} · avg ${fmt(x.v / x.n)}`]);
-  const routes = sumBy(notHourly(f.inc), 'route').sort((a, b) => b[1].n - a[1].n).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
+  const routes = sumBy(onRoutes(f.inc), 'route').sort((a, b) => b[1].n - a[1].n).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
+  if (f.B) routes.push(['Bonuses', f.B, bonusCount(f.inc.filter(e => e.bonus).length)]);
   const fares = [...f.inc].sort((a, b) => (happenedAt(a) || Infinity) - (happenedAt(b) || Infinity) || a.ts - b.ts).map(e => `<div class="tl"><span class="t">${tm(e) || '–'}</span><span class="m"><b>${esc(appName(e.app))}</b><small>${esc(tripText(e, 'No route'))}</small></span><b class="pos">+${fmt(e.amount)}</b></div>`).join('');
   const costs = f.exp.map(e => `<div class="tl"><span class="t">${tm(e) || '–'}</span><span class="m"><b>${esc(catName(e.cat))}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><b class="neg">−${fmt(e.amount)}</b></div>`).join('');
   const html = `<div class="rHero"><small>Net profit</small><b>MVR ${sign(f.N)}</b>
@@ -869,7 +873,8 @@ function monthReport() {
   const spark = `<div class="spark">${[...Array(nDays)].map((_, i) => { const k = `${y}-${pad(m + 1)}-${pad(i + 1)}`, v = per[k]?.I || 0;
     return `<i class="${k === t ? 'cur' : ''}" style="height:${Math.max(v / dmax * 100, 3).toFixed(1)}%" title="${i + 1}: ${fmt(v)}"></i>`; }).join('')}</div><div class="sparkX"><span>1</span><span>${Math.ceil(nDays / 2)}</span><span>${nDays}</span></div>`;
   const apps = sumBy(notHourly(c.inc), 'app').map(([id, x]) => [esc(appName(id)), x.v, `${x.n} trips · avg ${fmt(x.v / x.n)} · ${pct(x.v, c.I)}%`]);
-  const routes = sumBy(notHourly(c.inc), 'route').sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
+  const routes = sumBy(onRoutes(c.inc), 'route').sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([id, x]) => [esc(routeName(id) || 'No route'), x.v, `${x.n}× · avg ${fmt(x.v / x.n)}`]);
+  if (c.B) routes.push(['Bonuses', c.B, bonusCount(c.inc.filter(e => e.bonus).length)]);
   const cats = sumBy(c.exp, 'cat').map(([id, x]) => [esc(catName(id)), x.v, `${x.n}× · ${pct(x.v, c.E)}% of expenses`]);
   const fares = c.inc.filter(isFare).map(e => e.amount / tripsOf(e));
   const html = `<div class="rHero"><small>Net profit</small><b>MVR ${sign(c.N)}</b>
