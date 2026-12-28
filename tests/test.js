@@ -33,7 +33,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     const page = await ctx.newPage();
     page.on('pageerror', e => { console.log('PAGEERROR', e.message); fails++; });
     page.on('dialog', d => d.accept());
-    if (autoDismiss) await page.addLocatorHandler(page.locator('#remind .box'), () => page.click('#remindLater')); page.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text()); });
+    if (autoDismiss) await page.addLocatorHandler(page.locator('#remindGo'), () => page.click('#remindLater')); page.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text()); });
     await page.goto(URL_); await page.waitForTimeout(400);
     return { ctx, page };
   }
@@ -123,7 +123,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
   if (!(await p.evaluate(() => !!FF.S.online))) await p.click('#shiftBtn');
   await p.waitForTimeout(1600);
   ok(srv.db.user_settings[0].data.online?.id, 'active shift syncs');
-  await p.click('#shiftBtn'); await p.waitForTimeout(1600);
+  await p.click('#shiftBtn'); await p.click('#shiftEnd'); await p.click('#shiftEndYes'); await p.waitForTimeout(1600);
   ok(srv.db.records.some(r => r.kind === 'shift'), 'finished shift saved as a record');
 
   // 6. another driver + duplicate mobile + admin
@@ -210,7 +210,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     ok(await page.isHidden('#remind') && await page.evaluate(() => !!FF.S.online), 'Go online on the reminder starts the cycle');
     ok((await page.textContent('#shiftBtn')).trim().startsWith('Online'), 'status button says Online');
     // end the shift, then log an expense (stays offline) and an income (goes online)
-    await page.click('#shiftBtn'); await page.waitForTimeout(200);
+    await page.click('#shiftBtn'); await page.click('#shiftEnd'); await page.click('#shiftEndYes'); await page.waitForTimeout(200);
     ok(await page.evaluate(() => !FF.S.online), 'went offline');
     await page.click('.tabs button[data-v=add]'); await page.click('#typeSeg [data-t=expense]'); await page.fill('#amount', '20'); await page.click('#saveBtn'); await page.waitForTimeout(200);
     ok(await page.evaluate(() => !FF.S.online), 'an expense does not start the cycle');
@@ -607,6 +607,9 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
 
   // 23-26. productivity
   await require('./productivity.js')({ device, ok, shot });
+
+  // 28-31. breaks and the end of a shift
+  await require('./breaks.js')({ device, srv, ok, shot });
 
   // dark theme screenshot of gate
   const D = await device(true); await D.page.evaluate(() => { document.documentElement.dataset.theme = 'night'; }); await D.page.click('#gateSeg button[data-m=register]'); await shot(D.page, 'gate-register-night');

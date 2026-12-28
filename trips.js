@@ -41,7 +41,7 @@ function fromPhone() {
     const used = S.entries.find(e => e.trip?.id === t.id), i = S.trips.findIndex(x => x.id === t.id);
     if (used) { // the fare was saved before the end location arrived
       for (const k of ['from', 'to']) if (t[k] && !used.trip[k]) { used.trip[k] = t[k]; changed = true; }
-    } else if (i < 0) { S.trips.push(t); changed = true; }
+    } else if (i < 0) { S.trips.push(t); FF.tripStarted(t); changed = true; }
     else if (JSON.stringify(S.trips[i]) !== JSON.stringify(t)) { S.trips[i] = t; changed = true; }
     if (t.e && !wait) taken.push(t.id);
   }

@@ -1,5 +1,5 @@
-const CACHE = 'fareflow-v28';
-const FILES = ['./', 'index.html', 'style.css?v=3.17.1', 'app.js?v=3.17.1', 'bills.js?v=3.17.1', 'config.js?v=3.17.1', 'cloud.js?v=3.17.1', 'trips.js?v=3.17.1', 'vendor/supabase-2.120.1.js', 'vendor/audiowide-sig.ttf', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'fareflow-v29';
+const FILES = ['./', 'index.html', 'style.css?v=3.18.0', 'app.js?v=3.18.0', 'bills.js?v=3.18.0', 'config.js?v=3.18.0', 'cloud.js?v=3.18.0', 'trips.js?v=3.18.0', 'vendor/supabase-2.120.1.js', 'vendor/audiowide-sig.ttf', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' skips the browser's HTTP cache so a new version never stores old files.
