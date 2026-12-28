@@ -185,6 +185,7 @@ function drawShiftBtn() {
   b.classList.toggle('on', !!S.online && !br); b.classList.toggle('brk', !!br); b.classList.toggle('off', !S.online);
   b.querySelector('span').textContent = br ? `Break · ${dur(Date.now() - br.s)}` : S.online ? `Online · ${dur(shiftMs(S.online))}` : 'Offline';
   tickCycle();
+  window.FFTrips?.breakTab();
 }
 function goOnline(msg) {
   S.online = { id: uid(), date: today(), start: Date.now() };
@@ -206,7 +207,7 @@ const CYCLE = {
     btns: [['primary', 'remindGo', 'Go online']], close: 'Not now' },
   online: { icon: CAR, title: 'You are online', text: () => `${dur(shiftMs(S.online))} online since ${hm(S.online.start)}.${breaksOf(S.online).length ? ` ${breakText(breaksOf(S.online))}.` : ''}`,
     btns: [['primary amber', 'breakGo', 'Take a break'], ['danger', 'shiftEnd', 'End shift']], close: 'Close' },
-  break: { icon: CUP, cls: 'amber', title: 'You are on a break', text: () => `${dur(Date.now() - onBreak().s)} so far, since ${hm(onBreak().s)}. Your online time is paused.`,
+  break: { icon: CUP, cls: 'amber', title: 'You are on a break', text: () => `${dur(Date.now() - onBreak().s)} so far, since ${hm(onBreak().s)}. Your online time is paused.${window.FareFlowAndroid?.tripTab && S.trips.some(t => !t.e) ? ' The floating trip buttons stay until your trip ends.' : ''}`,
     btns: [['primary', 'breakEnd', 'Resume shift'], ['danger', 'shiftEnd', 'End shift']], close: 'Close' },
   end: { icon: STOP, cls: 'red', title: 'End this shift?', text: () => 'You will go offline. You can’t reopen a shift after it ends.', body: endFacts,
     btns: [['primary red', 'shiftEndYes', 'Yes, end shift']], close: 'No, keep it going' },
@@ -1379,7 +1380,7 @@ window.FF = {
   get S() { return S; },
   // Replace all data (after sign-in or sign-out). Does not trigger a sync.
   setState(next) { S = Object.assign(defaults(), next); normalizeApps(); persist(); applyTheme(); resetForm(); anchor = parse(workDay()); refresh(); },
-  persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline, addFromTrip, tripStarted,
+  persist, refresh, defaults, toast, esc, show, applyTheme, remindOnline, addFromTrip, tripStarted, onBreak,
   // for bills.js
   save, happenedAt, fmt, dur, iso, parse, addDays, nice, routeName, splitRoute, isHourly, openReport, closeReport, THEMES, TERMINALS,
 };

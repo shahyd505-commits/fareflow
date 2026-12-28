@@ -105,6 +105,17 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   launch(); await sleep(6000); await connect().catch(() => 0);
   ok((await trips()).length === 1, 'the trip is still running when FareFlow opens again'); await shot('t8-reopened');
   adb('shell', 'input keyevent 3'); await sleep(1500); ok(!!floating().tab, 'the buttons return when FareFlow is left'); launch(); await sleep(1500);
+
+  // a break hides the buttons, but not before the running trip has ended
+  const dial = async () => { adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000); };
+  await js('document.querySelector("#gate").hidden = true; document.documentElement.classList.remove("gated"); FFTrips.fromPhone(); if (!FF.S.online) document.querySelector("#shiftBtn").click(); document.querySelector("#shiftBtn").click(); document.querySelector("#breakGo").click()');
+  await dial(); ok(!!floating().tab && (await trips()).some(x => !x.e), 'on a break the buttons stay while a trip runs');
+  tapTab(END); await until(async () => !floating().tab, 'and go away once it has ended'); await shot('t9-break');
+  ok(!adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'their notification too');
+  launch(); await sleep(2000); await dial(); ok(!floating().tab, 'opening FareFlow does not bring them back');
+  launch(); await sleep(1500); await js('document.querySelector("#shiftBtn").click(); document.querySelector("#breakEnd").click()'); await sleep(1000);
+  ok(front(), 'Resume asks nothing'); await dial(); ok(!!floating().tab, 'Resume brings the buttons back'); await shot('t10-resumed'); launch(); await sleep(1500);
+
   await js('FareFlowAndroid.setTripTab(false)'); await sleep(1000); adb('shell', 'input keyevent 3'); await sleep(1500);
   ok(!floating().tab && (await trips()).every(x => x.e), 'switching off removes the buttons and ends the trip');
   finish();

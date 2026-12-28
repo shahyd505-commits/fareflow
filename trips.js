@@ -48,15 +48,31 @@ function fromPhone() {
   // A running trip that the phone no longer has was undone.
   const n = S.trips.length;
   S.trips = S.trips.filter(t => t.e || t.dev !== dev || trips.some(x => x.id === t.id));
-  if (changed || S.trips.length !== n) { FF.save(); FF.refresh(); } else card();
   if (taken.length) phone.tripsTaken(JSON.stringify(taken));
+  breakTab(trips);
+  if (changed || S.trips.length !== n) { FF.save(); FF.refresh(); } else card();
   const add = phone.tripToAdd?.();
   if (add && S.trips.some(t => t.id === add)) FF.addFromTrip(add);
+}
+// On a break the floating buttons go away, and they come back when it ends. HIDDEN remembers that it was the break
+// that switched them off, not the driver. Switching off ends running trips, so first the last trip has to end and get its end place.
+const HIDDEN = 'fareflow.tabOnBreak', byBreak = () => !!localStorage.getItem(HIDDEN);
+function breakTab(trips) {
+  if (!phone?.tripTab) return; // the page the phone opens out of sight can't switch them
+  const { on, over } = JSON.parse(phone.tripTab());
+  if (FF.onBreak()) {
+    if (!on || !over || (trips || JSON.parse(phone.trips()).trips).some(t => !t.e || t.wait)) return;
+    localStorage.setItem(HIDDEN, '1'); phone.setTripTab(false);
+  } else if (byBreak() && document.visibilityState === 'visible') { // Android lets them start only while FareFlow is on screen
+    localStorage.removeItem(HIDDEN); if (!on) phone.setTripTab(true);
+  } else return;
+  card();
 }
 const forget = id => phone?.tripsTaken?.(JSON.stringify([id])); // deleted here: the phone must not hand it over again
 function signOut() { // the next driver on this phone starts clean
   if (!phone?.trips) return;
   phone.tripsTaken(JSON.stringify(JSON.parse(phone.trips()).trips.map(t => t.id)));
+  localStorage.removeItem(HIDDEN);
   phone.setTripTab?.(false);
 }
 
@@ -86,24 +102,25 @@ function card() {
   const sect = $('#fold-trip'); if (!sect) return;
   sect.hidden = !phone?.tripTab;
   if (sect.hidden) return;
-  const p = JSON.parse(phone.tripTab());
-  $('#sv-trip').textContent = !p.on ? 'Off' : p.place && p.over ? 'On' : 'Needs a permission';
+  const p = JSON.parse(phone.tripTab()), rest = !p.on && byBreak(); if (rest) p.on = true;
+  $('#sv-trip').textContent = rest ? 'Hidden on your break' : !p.on ? 'Off' : p.place && p.over ? 'On' : 'Needs a permission';
   const need = (text, label, id) => `<p class="tripNeed">${text}</p><button type="button" id="${id}">${label}</button>`;
   $('#tripCard').innerHTML = `<p class="muted">Start and End buttons that stay on screen over your ride apps, and step aside in FareFlow. FareFlow reads your location only when you tap them.</p>
     <ul class="toggleList"><li><span>Show the trip buttons</span><button type="button" class="switch ${p.on ? 'on' : ''}" role="switch" aria-checked="${p.on}" aria-label="Show the trip buttons" id="tripSwitch"><i></i></button></li></ul>`
     + (!p.on ? '' : !p.place ? need('Allow precise location, so a trip can log where it started and ended.', 'Allow location', 'tripAllow')
       : !p.over ? need(`The buttons can’t float over other apps yet.${p.note ? ' Until then, use Start and End in the FareFlow notification.' : ''}`, 'Allow over other apps', 'tripAllow')
         + `<p class="muted">Does Android refuse? Open App info, tap ⋮ at the top right, choose “Allow restricted settings”, then try again.</p><button type="button" id="tripInfo">Open App info</button>`
+      : rest ? '<p class="muted">They come back when your break ends.</p>'
       : '<p class="muted">Open another app to see them. Drag the buttons by the line at the top. Tap the line to make them smaller. For two passengers at once, tap Start 2nd.</p>'
         + (p.note ? '' : need('Notifications are off, so there is no backup when a ride app hides the buttons.', 'Allow notifications', 'tripInfo')))
     + (p.on && p.size ? lookCard(p) : '');
   if ($('#tabSize')) wireLook();
-  $('#tripSwitch').onclick = () => { phone.setTripTab(!p.on); setTimeout(card, 150); };
+  $('#tripSwitch').onclick = () => { localStorage.removeItem(HIDDEN); phone.setTripTab(!p.on); setTimeout(card, 150); };
   if ($('#tripAllow')) $('#tripAllow').onclick = () => phone.setTripTab(true);
   if ($('#tripInfo')) $('#tripInfo').onclick = () => phone.appInfo();
 }
 
-window.FFTrips = { fromPhone, learn, forget, signOut, card, look };
+window.FFTrips = { fromPhone, learn, forget, signOut, card, look, breakTab };
 sendPlaces();
 look();
 card();
