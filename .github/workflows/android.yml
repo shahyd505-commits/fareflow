@@ -38,6 +38,7 @@ jobs:
           sleep 10; pgrep -f qemu-system >/dev/null || { cat /tmp/emulator.log; exit 1; }
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -50 /tmp/emulator.log; exit 1; }
           sleep 20
+          node android/test/stress-tmp.js android/app/build/outputs/apk/debug/app-debug.apk screenshots
           node android/test/device-test.js android/app/build/outputs/apk/debug/app-debug.apk screenshots
           node android/test/trip-test.js android/app/build/outputs/apk/debug/app-debug.apk screenshots
       - uses: actions/upload-artifact@v4
