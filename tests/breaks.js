@@ -74,9 +74,25 @@ module.exports = async ({ device, srv, ok, shot }) => {
     await tap('#breakGo'); ok(await on(), 'a running trip keeps them');
     await page.evaluate(() => { Object.assign(phone.trips[0], { e: Date.now(), wait: true }); FFTrips.fromPhone(); }); ok(await on(), 'until its end place is known');
     await page.evaluate(() => { delete phone.trips[0].wait; FFTrips.fromPhone(); }); ok(!await on(), 'then they go');
-    await page.click('#shiftBtn'); await page.click('#shiftEnd'); await page.click('#shiftEndYes'); ok(await on(), 'ending the shift from a break brings them back');
+    await page.click('#shiftBtn'); await page.click('#shiftEnd'); await page.click('#shiftEndYes'); ok(!await on(), 'ending the shift from a break leaves them away');
+    await page.click('#shiftBtn'); ok(await on(), 'the next shift brings them back');
     await page.evaluate(() => { FareFlowAndroid.setTripTab(false); phone.calls = []; });
-    await page.click('#shiftBtn'); await tap('#breakGo'); await tap('#breakEnd'); ok(!await on() && await page.evaluate(() => !phone.calls.length), 'buttons the driver switched off stay off');
+    await tap('#breakGo'); await tap('#breakEnd'); ok(!await on() && await page.evaluate(() => !phone.calls.length), 'buttons the driver switched off stay off');
+    // the buttons follow the shift
+    const end = async () => { await page.click('#shiftBtn'); await page.click('#shiftEnd'); await tap0('#shiftEndYes'); }, tap0 = async id => { await page.click(id); await page.waitForTimeout(100); };
+    await end(); await tap0('#shiftBtn'); ok(await on(), 'a new shift shows the buttons, also when they were off during the last one');
+    await page.evaluate(() => { phone.trips = [{ id: 'q', s: Date.now() - 6e4 }]; FFTrips.fromPhone(); });
+    await page.click('#shiftBtn'); await page.click('#shiftEnd'); ok((await text(page, '#remindP')).includes('stay until your trip ends'), 'the question says a running trip keeps them');
+    await tap0('#shiftEndYes'); ok(await on(), 'and it does');
+    await page.evaluate(() => { phone.trips[0].e = Date.now(); FFTrips.fromPhone(); }); ok(!await on(), 'they go away after the shift');
+    await page.click('.tabs [data-v=settings]'); ok((await text(page, '#sv-trip')) === 'Starts with your shift', 'Settings says when they come');
+    await page.reload(); await page.waitForTimeout(300); await page.evaluate(() => { document.querySelector('#remind').hidden = true; });
+    ok(!await on(), 'opening the app while offline leaves them away');
+    await page.click('.tabs [data-v=settings]'); await page.evaluate(() => { document.querySelector('#fold-trip').open = true; });
+    await tap0('#tripSwitch'); await page.waitForTimeout(200); ok((await text(page, '#sv-trip')) === 'Off', 'the driver can switch them off for good');
+    await tap0('#shiftBtn'); ok(!await on(), 'then a new shift leaves them off');
+    await tap0('#tripSwitch'); await page.waitForTimeout(200); ok(await on(), 'switched on during a shift they show at once');
+    await end(); ok(!await on(), 'and the end of the shift hides them');
     await ctx.close(); }
 
   // 31. a break reaches the driver's other phone

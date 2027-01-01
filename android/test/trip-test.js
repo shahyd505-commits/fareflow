@@ -42,7 +42,10 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   ok(!front(), "Android's own page asks to float over other apps");
   ok(adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'the notification buttons work without it');
   adb('shell', `appops set ${APP} SYSTEM_ALERT_WINDOW allow`); launch(); await sleep(2000);
-  ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); ok(!floating().tab, 'and they stay out of the way inside FareFlow'); await shot('t1-settings');
+  ok(await js('document.querySelector("#sv-trip").textContent') === 'Starts with your shift', 'before the shift the buttons wait');
+  adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000); ok(!floating().tab && !adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'and do not float');
+  launch(); await sleep(1500); await js('if (!FF.S.online) document.querySelector("#shiftBtn").click()'); await sleep(1500);
+  ok(front(), 'going online asks nothing'); ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); ok(!floating().tab, 'and they stay out of the way inside FareFlow'); await shot('t1-settings');
 
   adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(4000); // not Settings: it hides floating windows, as Android lets any app do
   ok(!front() && !!floating().tab, 'buttons float over another app'); await shot('t2-ready');
@@ -103,7 +106,7 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   const pages = await (await fetch('http://127.0.0.1:9333/json')).json().catch(() => []);
   ok(pages.some(p => p.url.startsWith(SITE)), 'the page opens out of sight to save it');
   launch(); await sleep(6000); await connect(localPage).catch(() => 0); // a new page: without this it is the live site's
-  await until(() => js('typeof FFTrips?.breakTab === "function" && typeof FFAndroid === "object"'), 'the reopened page is this version too');
+  await until(() => js('typeof FFTrips?.shiftTab === "function" && typeof FFAndroid === "object"'), 'the reopened page is this version too');
   ok((await trips()).length === 1, 'the trip is still running when FareFlow opens again'); await shot('t8-reopened');
   adb('shell', 'input keyevent 3'); await sleep(1500); ok(!!floating().tab, 'the buttons return when FareFlow is left'); launch(); await sleep(1500);
 
@@ -116,6 +119,12 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   launch(); await sleep(2000); await dial(); ok(!floating().tab, 'opening FareFlow does not bring them back');
   launch(); await sleep(1500); await js('document.querySelector("#shiftBtn").click(); document.querySelector("#breakEnd").click()'); await sleep(1000);
   ok(front(), 'Resume asks nothing'); await dial(); ok(!!floating().tab, 'Resume brings the buttons back'); await shot('t10-resumed'); launch(); await sleep(1500);
+
+  // the end of the shift hides them, the next one shows them
+  await js('document.querySelector("#shiftBtn").click(); document.querySelector("#shiftEnd").click(); document.querySelector("#shiftEndYes").click()'); await sleep(1000);
+  await dial(); ok(!floating().tab, 'the end of the shift hides the buttons'); await shot('t11-offline');
+  launch(); await sleep(1500); await js('document.querySelector("#shiftBtn").click()'); await sleep(1500); ok(front(), 'the next shift asks nothing');
+  await dial(); ok(!!floating().tab, 'and shows them'); launch(); await sleep(1500);
 
   await js('FareFlowAndroid.setTripTab(false)'); await sleep(1000); adb('shell', 'input keyevent 3'); await sleep(1500);
   ok(!floating().tab && (await trips()).every(x => x.e), 'switching off removes the buttons and ends the trip');
