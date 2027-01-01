@@ -187,7 +187,7 @@ function drawShiftBtn() {
   b.classList.toggle('on', !!S.online && !br); b.classList.toggle('brk', !!br); b.classList.toggle('off', !S.online);
   b.querySelector('span').textContent = br ? `Break · ${dur(Date.now() - br.s)}` : S.online ? `Online · ${dur(shiftMs(S.online))}` : 'Offline';
   tickCycle();
-  window.FFTrips?.breakTab();
+  window.FFTrips?.shiftTab();
 }
 function goOnline(msg) {
   S.online = { id: uid(), date: today(), start: Date.now() };
@@ -204,14 +204,15 @@ function drawShift() {
 const CAR = '<path d="M5 17h14M3 13l2-5.5A2 2 0 0 1 6.9 6h10.2a2 2 0 0 1 1.9 1.5L21 13v4a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-1h-11v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>';
 const CUP = '<path d="M5 9h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M9 3v2.5M13 3v2.5"/>';
 const STOP = '<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>';
+const tabStays = () => window.FareFlowAndroid?.tripTab && S.trips.some(t => !t.e) ? ' The floating trip buttons stay until your trip ends.' : '';
 const CYCLE = {
   offline: { icon: CAR, title: 'You are offline', text: () => 'Turn on your ride cycle so every fare until you go offline counts toward this shift, even after midnight.',
     btns: [['primary', 'remindGo', 'Go online']], close: 'Not now' },
   online: { icon: CAR, title: 'You are online', text: () => `${dur(shiftMs(S.online))} online since ${hm(S.online.start)}.${breaksOf(S.online).length ? ` ${breakText(breaksOf(S.online))}.` : ''}`,
     btns: [['primary amber', 'breakGo', 'Take a break'], ['danger', 'shiftEnd', 'End shift']], close: 'Close' },
-  break: { icon: CUP, cls: 'amber', title: 'You are on a break', text: () => `${dur(Date.now() - onBreak().s)} so far, since ${hm(onBreak().s)}. Your online time is paused.${window.FareFlowAndroid?.tripTab && S.trips.some(t => !t.e) ? ' The floating trip buttons stay until your trip ends.' : ''}`,
+  break: { icon: CUP, cls: 'amber', title: 'You are on a break', text: () => `${dur(Date.now() - onBreak().s)} so far, since ${hm(onBreak().s)}. Your online time is paused.${tabStays()}`,
     btns: [['primary', 'breakEnd', 'Resume shift'], ['danger', 'shiftEnd', 'End shift']], close: 'Close' },
-  end: { icon: STOP, cls: 'red', title: 'End this shift?', text: () => 'You will go offline. You can’t reopen a shift after it ends.', body: endFacts,
+  end: { icon: STOP, cls: 'red', title: 'End this shift?', text: () => 'You will go offline. You can’t reopen a shift after it ends.' + tabStays(), body: endFacts,
     btns: [['primary red', 'shiftEndYes', 'Yes, end shift']], close: 'No, keep it going' },
 };
 function endFacts() {

@@ -29,6 +29,13 @@ function floating() {
 }
 const tap = (x, y) => adb('shell', `input tap ${Math.round(x)} ${Math.round(y)}`);
 const tapTab = dp => { const [l, t, r] = floating().tab; tap((l + r) / 2, t + dp * px); };
+// The buttons wait until Android says FareFlow left the screen. On a busy emulator that takes up to 5 seconds.
+async function leave(how) {
+  adb('shell', how);
+  for (let i = 0; i < 40 && await js('document.visibilityState') !== 'hidden'; i++) await sleep(500);
+  await sleep(1500);
+}
+const dial = () => leave('am start -a android.intent.action.DIAL');
 const START = 57, END = 117; // middle of each button, in dp from the top of the tab
 
 (async () => {
@@ -42,9 +49,12 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   ok(!front(), "Android's own page asks to float over other apps");
   ok(adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'the notification buttons work without it');
   adb('shell', `appops set ${APP} SYSTEM_ALERT_WINDOW allow`); launch(); await sleep(2000);
-  ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); ok(!floating().tab, 'and they stay out of the way inside FareFlow'); await shot('t1-settings');
+  ok(await js('document.querySelector("#sv-trip").textContent') === 'Starts with your shift', 'before the shift the buttons wait');
+  await dial(); ok(!floating().tab && !adb('shell', 'dumpsys notification --noredact').includes('Ready for the next trip'), 'and do not float');
+  launch(); await sleep(1500); await js('if (!FF.S.online) document.querySelector("#shiftBtn").click()'); await sleep(1500);
+  ok(front(), 'going online asks nothing'); ok(await js('document.querySelector("#sv-trip").textContent') === 'On', 'Settings says the buttons are on'); ok(!floating().tab, 'and they stay out of the way inside FareFlow'); await shot('t1-settings');
 
-  adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(4000); // not Settings: it hides floating windows, as Android lets any app do
+  await dial(); // not Settings: it hides floating windows, as Android lets any app do
   ok(!front() && !!floating().tab, 'buttons float over another app'); await shot('t2-ready');
   tapTab(END); await sleep(800); ok(!(await trips()).length, 'End does nothing before Start');
   tapTab(START); await sleep(1500);
@@ -65,7 +75,7 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
 
   // two trips at the same time
   const open = async () => (await trips()).filter(t => !t.e).map(t => t.id);
-  adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000);
+  await dial();
   tapTab(START); await sleep(2500); tapTab(START); await sleep(1500);
   const [one, two] = await open(); ok(!!one && !!two && (await open()).length === 2, 'Start 2nd runs a second trip'); await shot('t6b-two');
   const note = adb('shell', 'dumpsys notification --noredact'); ok(note.includes('On two trips') && note.includes('End 2'), 'the notification shows both');
@@ -82,7 +92,7 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   const w0 = floating().tab; launch(); await sleep(1500);
   await js(`FF.show("settings"); document.querySelector('[data-theme-id=coral]').click(); document.querySelector('[data-size="125"]').click()`);
   await js('(() => { const r = document.querySelector("#tabOpacity"); r.value = 60; r.oninput(); r.onchange(); r.scrollIntoView({ block: "end" }); })()'); await sleep(1000); await shot('t6d-look');
-  adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000); await shot('t6e-coral');
+  await dial(); await shot('t6e-coral');
   const w1 = floating().tab; ok(Math.abs((w1[2] - w1[0]) / (w0[2] - w0[0]) - 1.25) < 0.03, 'Large makes the buttons larger');
   const [,, r, b] = w1, raw = require('child_process').execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 1e8 });
   const W = raw.readUInt32LE(0), o = raw.length - W * raw.readUInt32LE(4) * 4 + (Math.round(b - 4 * px) * W + Math.round(r - 12 * px)) * 4;
@@ -90,7 +100,7 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   launch(); await sleep(1500); await js(`document.querySelector('[data-theme-id=lagoon]').click(); FareFlowAndroid.setTripLook('{"size":100,"opacity":100}')`); await sleep(1000);
 
   // drag to the other side, then undo
-  adb('shell', 'input keyevent 3'); await sleep(1500);
+  await leave('input keyevent 3');
   const [l, t] = floating().tab; adb('shell', `input swipe ${l + 46 * px} ${t + 15 * px} ${20 * px} ${t + 200 * px} 2000`); await sleep(1000); // slow: adb's last step before letting go can be 100 ms short of the end
   const m = floating().tab; ok(m[0] < 20 && Math.abs(m[1] - t - 185 * px) < 25 * px, 'dragging moves the buttons to the other side'); await shot('t7-moved');
   tapTab(START); await sleep(1500); const u = floating().note; tap((u[0] + u[2]) / 2, u[3] - 35 * px); await sleep(1500);
@@ -103,12 +113,11 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   const pages = await (await fetch('http://127.0.0.1:9333/json')).json().catch(() => []);
   ok(pages.some(p => p.url.startsWith(SITE)), 'the page opens out of sight to save it');
   launch(); await sleep(6000); await connect(localPage).catch(() => 0); // a new page: without this it is the live site's
-  await until(() => js('typeof FFTrips?.breakTab === "function" && typeof FFAndroid === "object"'), 'the reopened page is this version too');
+  await until(() => js('typeof FFTrips?.shiftTab === "function" && typeof FFAndroid === "object"'), 'the reopened page is this version too');
   ok((await trips()).length === 1, 'the trip is still running when FareFlow opens again'); await shot('t8-reopened');
-  adb('shell', 'input keyevent 3'); await sleep(1500); ok(!!floating().tab, 'the buttons return when FareFlow is left'); launch(); await sleep(1500);
+  await leave('input keyevent 3'); ok(!!floating().tab, 'the buttons return when FareFlow is left'); launch(); await sleep(1500);
 
   // a break hides the buttons, but not before the running trip has ended
-  const dial = async () => { adb('shell', 'am start -a android.intent.action.DIAL'); await sleep(3000); };
   await js('document.querySelector("#gate").hidden = true; document.documentElement.classList.remove("gated"); FFTrips.fromPhone(); if (!FF.S.online) document.querySelector("#shiftBtn").click(); document.querySelector("#shiftBtn").click(); document.querySelector("#breakGo").click()');
   await dial(); ok(!!floating().tab && (await trips()).some(x => !x.e), 'on a break the buttons stay while a trip runs');
   tapTab(END); await until(async () => !floating().tab, 'and go away once it has ended'); await shot('t9-break');
@@ -117,7 +126,13 @@ const START = 57, END = 117; // middle of each button, in dp from the top of the
   launch(); await sleep(1500); await js('document.querySelector("#shiftBtn").click(); document.querySelector("#breakEnd").click()'); await sleep(1000);
   ok(front(), 'Resume asks nothing'); await dial(); ok(!!floating().tab, 'Resume brings the buttons back'); await shot('t10-resumed'); launch(); await sleep(1500);
 
-  await js('FareFlowAndroid.setTripTab(false)'); await sleep(1000); adb('shell', 'input keyevent 3'); await sleep(1500);
+  // the end of the shift hides them, the next one shows them
+  await js('document.querySelector("#shiftBtn").click(); document.querySelector("#shiftEnd").click(); document.querySelector("#shiftEndYes").click()'); await sleep(1000);
+  await dial(); ok(!floating().tab, 'the end of the shift hides the buttons'); await shot('t11-offline');
+  launch(); await sleep(1500); await js('document.querySelector("#shiftBtn").click()'); await sleep(1500); ok(front(), 'the next shift asks nothing');
+  await dial(); ok(!!floating().tab, 'and shows them'); launch(); await sleep(1500);
+
+  await js('FareFlowAndroid.setTripTab(false)'); await sleep(1000); await leave('input keyevent 3');
   ok(!floating().tab && (await trips()).every(x => x.e), 'switching off removes the buttons and ends the trip');
   finish();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -582,7 +582,7 @@ const PNG = fs.readFileSync(path.join(__dirname, 'car.png'));
     await page.click(`.hRow[data-id="${id}"]`); await page.waitForTimeout(150);
     ok((await page.textContent('#pop')).includes('Added on'), 'bubble says when it was added'); await page.click('#popEdit'); await page.waitForTimeout(200);
     await page.click('#cancelEdit');
-    const rep = async k => { await page.click('.tabs [data-v=calendar]'); await page.waitForTimeout(150); if (!(await page.$(`#calGrid [data-day="${k}"]`))) await page.click('#calPrev'); await page.click(`#calGrid [data-day="${k}"]`); await page.click('#popMore'); await page.waitForTimeout(150); const t = await page.textContent('#rContent'); await page.click('#rClose'); return t; };
+    const rep = async k => { await page.click('.tabs [data-v=calendar]'); await page.waitForTimeout(150); for (const b of ['#calPrev', '#calNext', '#calNext']) if (!(await page.$(`#calGrid [data-day="${k}"]`))) await page.click(b); await page.click(`#calGrid [data-day="${k}"]`); await page.click('#popMore'); await page.waitForTimeout(150); const t = await page.textContent('#rContent'); await page.click('#rClose'); return t; };
     const past = await rep(D), live = await rep(back(0));
     ok(past.includes('280.00') && past.includes('2:00 PM – 2:00 PM'), 'past day report has the money, and first and last fare come from known times');
     ok(live.includes('100.00') && !live.includes('280.00'), "today's report is untouched");
